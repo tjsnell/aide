@@ -8,6 +8,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Posted by AideMarkdown's preview when a local link is clicked. The URL is the
     /// notification's `object` (or `userInfo["url"]`).
+    /// INTEGRATION: same raw value as AideMarkdown's `Notification.Name.aideOpenURL`; can be replaced by it.
     static let openURLNotification = Notification.Name("AideOpenURL")
 
     private var observers: [NSObjectProtocol] = []

@@ -67,13 +67,11 @@ struct AideCommands: Commands {
                 .disabled(documentTab?.fileURL == nil)
         }
 
-        CommandGroup(replacing: .printItem) {
-            Button("Print…") { printCurrent() }
-                .keyboardShortcut("p")
-                .disabled(documentTab == nil)
-        }
+        exportAndPrint
 
         // MARK: View
+        // ⌘1/⌘2/⌘3 set the selected tab's `previewMode`, which is bound to MarkdownEditorView's `mode`.
+        // INTEGRATION (alternative): `@FocusedValue(\.markdownCommands) var md` then `md?.mode = .split`.
         CommandGroup(before: .sidebar) {
             Picker("Markdown Mode", selection: previewModeBinding) {
                 Text("Editor").tag(PreviewMode.editor).keyboardShortcut("1")
@@ -135,14 +133,17 @@ struct AideCommands: Commands {
         }
 
         // MARK: Format
-        CommandMenu("Format") {
-            // TODO(lead): Markdown formatting commands (Bold ⌘B, Italic ⌘I, Link ⌘K, Inline Code,
-            // Heading 1–6, Bulleted/Numbered/Task List, Quote, Code Block, Table). The markdown module
-            // is designing a public formatting API; once it exists, add the menu items here and route
-            // them to `markdownTab` (the focused window's selected markdown tab), e.g.
-            //     Button("Bold") { MarkdownFormatting.apply(.bold, in: markdownTab!) }
-            //         .keyboardShortcut("b").disabled(markdownTab == nil)
-            // `EditorTab` would hold whatever controller handle the markdown editor exposes.
+        // INTEGRATION: AideMarkdown provides the whole "Format" menu (⌘B, ⌘I, ⇧⌘X, ⇧⌘C, ⌘K, ⇧⌘K,
+        // ⌥⌘1-3, ⇧⌘8/7/9, ⌘', ⌥⌘C), routed through its own `@FocusedValue(\.markdownCommands)`.
+        // None of the shell's shortcuts collide with it. Enable at merge:
+        // MarkdownFormatMenuCommands()
+    }
+
+    // MARK: File > Export / Print
+
+    @CommandsBuilder
+    private var exportAndPrint: some Commands {
+        CommandGroup(replacing: .printItem) {
             Button("Export as HTML…") {
                 if let tab = markdownTab {
                     MarkdownExporter.exportHTML(markdown: tab.text, suggestedName: exportName(tab, "html"),
@@ -159,6 +160,10 @@ struct AideCommands: Commands {
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
             .disabled(markdownTab == nil)
+            Divider()
+            Button("Print…") { printCurrent() }
+                .keyboardShortcut("p")
+                .disabled(documentTab == nil)
         }
     }
 

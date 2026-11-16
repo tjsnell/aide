@@ -65,6 +65,10 @@ struct TabHostView: View {
             VStack(spacing: 0) {
                 if tab.fileMissing { missingBanner }
                 if tab.isMarkdown {
+                    // INTEGRATION: the real MarkdownEditorView has its own toolbar and status bar
+                    // (`showsToolbar:` / `showsStatusBar:`, default true). DocumentStatusBar below adds
+                    // language / encoding / line endings; if the two bars look redundant, pass
+                    // `showsStatusBar: false` here or hide DocumentStatusBar for markdown tabs.
                     MarkdownEditorView(text: $tab.text, fileURL: tab.fileURL, mode: $tab.previewMode)
                 } else {
                     SourceEditorView(tab: tab)
