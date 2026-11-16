@@ -93,6 +93,8 @@ final class PreviewRepository: GitRepositoryService, @unchecked Sendable {
 
     func currentBranch() async throws -> String? { "main" }
 
+    func tags() async throws -> [String] { ["v1.0"] }
+
     func branches() async throws -> [Branch] {
         [Branch(name: "main", isRemote: false, isCurrent: true, head: revisions[0].commit.id),
          Branch(name: "feature/emoji", isRemote: false, isCurrent: false, head: revisions[1].commit.id),

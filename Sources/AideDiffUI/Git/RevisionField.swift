@@ -5,11 +5,13 @@ import AideCore
 struct RevisionSuggestions: Sendable {
     var branches: [Branch] = []
     var recentCommits: [Commit] = []
+    var tags: [String] = []
 
     static func load(from repository: any GitRepositoryService) async -> RevisionSuggestions {
         async let branches = try? repository.branches()
         async let commits = try? repository.log(limit: 25, skip: 0)
-        return await RevisionSuggestions(branches: branches ?? [], recentCommits: commits ?? [])
+        async let tags = try? repository.tags()
+        return await RevisionSuggestions(branches: branches ?? [], recentCommits: commits ?? [], tags: tags ?? [])
     }
 }
 
@@ -75,6 +77,13 @@ struct RevisionField: View {
                     Section("Remote Branches") {
                         ForEach(Array(remote)) { branch in
                             Button(branch.name) { text = branch.name }
+                        }
+                    }
+                }
+                if !suggestions.tags.isEmpty {
+                    Section("Tags") {
+                        ForEach(Array(suggestions.tags.prefix(30)), id: \.self) { tag in
+                            Button(tag) { text = tag }
                         }
                     }
                 }

@@ -147,6 +147,8 @@ public protocol GitRepositoryService: Sendable {
     /// Current branch name, or nil when detached.
     func currentBranch() async throws -> String?
     func branches() async throws -> [Branch]
+    /// Tag names, sorted newest first where possible.
+    func tags() async throws -> [String]
 
     /// Repository-wide history (newest first). `limit` nil = all.
     func log(limit: Int?, skip: Int) async throws -> [Commit]
