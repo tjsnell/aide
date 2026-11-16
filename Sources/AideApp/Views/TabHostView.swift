@@ -73,8 +73,10 @@ struct TabHostView: View {
                 } else {
                     SourceEditorView(tab: tab)
                 }
-                Divider()
-                DocumentStatusBar(tab: tab, controller: tab.editorController)
+                if !tab.isMarkdown {
+                    Divider()
+                    DocumentStatusBar(tab: tab, controller: tab.editorController)
+                }
             }
         }
     }

@@ -136,7 +136,7 @@ struct AideCommands: Commands {
         // INTEGRATION: AideMarkdown provides the whole "Format" menu (⌘B, ⌘I, ⇧⌘X, ⇧⌘C, ⌘K, ⇧⌘K,
         // ⌥⌘1-3, ⇧⌘8/7/9, ⌘', ⌥⌘C), routed through its own `@FocusedValue(\.markdownCommands)`.
         // None of the shell's shortcuts collide with it. Enable at merge:
-        // MarkdownFormatMenuCommands()
+        MarkdownFormatMenuCommands()
     }
 
     // MARK: File > Export / Print
