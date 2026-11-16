@@ -214,7 +214,14 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
                     didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
     }
 
-    @objc private func printOperationDidRun(_ op: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+    /// AppKit may call this on the print operation's background thread; hop to main.
+    @objc nonisolated private func printOperationDidRun(_ op: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated { self.completePrint() }
+        }
+    }
+
+    private func completePrint() {
         if let c = printContinuation {
             printContinuation = nil
             c.resume()
