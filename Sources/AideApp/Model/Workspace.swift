@@ -162,13 +162,26 @@ final class Workspace: ObservableObject {
     }
 
     func showRepositoryHistory() {
-        guard let repo = repository else { Alerts.show(ShellError.noRepository, for: window); return }
-        showSingleton(.repository, repository: repo)
+        withActiveRepository { self.showSingleton(.repository, repository: $0) }
     }
 
     func showWorkingChanges() {
-        guard let repo = repository else { Alerts.show(ShellError.noRepository, for: window); return }
-        showSingleton(.workingChanges, repository: repo)
+        withActiveRepository { self.showSingleton(.workingChanges, repository: $0) }
+    }
+
+    /// Uses the folder's repository, or else the repository containing the selected file.
+    private func withActiveRepository(_ body: @escaping (GitRepository) -> Void) {
+        if let repo = repository { body(repo); return }
+        if let repo = selectedTab?.repository ?? tabs.lazy.compactMap(\.repository).first { body(repo); return }
+        guard let url = selectedTab?.fileURL ?? tabs.lazy.compactMap(\.fileURL).first else {
+            Alerts.show(ShellError.noRepository, for: window); return
+        }
+        Task {
+            guard let repo = await repository(containing: url) else {
+                Alerts.show(ShellError.noRepository, for: window); return
+            }
+            body(repo)
+        }
     }
 
     /// Opens the git history of `url` (default: the selected document).

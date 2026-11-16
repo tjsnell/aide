@@ -220,6 +220,23 @@ final class LinePaneGutterView: NSRulerView {
 final class LinePaneScrollView: NSScrollView {
     override func tile() {
         super.tile()
+        // Guard against AppKit leaving the clip view underneath the vertical ruler
+        // (observed on macOS 27): text would be hidden behind the line-number gutter.
+        if rulersVisible, let ruler = verticalRulerView, !ruler.isHidden {
+            let rulerMaxX = ruler.frame.maxX
+            var clip = contentView.frame
+            if clip.minX < rulerMaxX {
+                clip.size.width = max(0, clip.maxX - rulerMaxX)
+                clip.origin.x = rulerMaxX
+                contentView.frame = clip
+                if let scroller = horizontalScroller, !scroller.isHidden {
+                    var f = scroller.frame
+                    f.size.width = max(0, f.maxX - rulerMaxX)
+                    f.origin.x = rulerMaxX
+                    scroller.frame = f
+                }
+            }
+        }
         (documentView as? LinePaneTextView).map(fitDocument)
     }
 

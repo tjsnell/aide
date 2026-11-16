@@ -82,14 +82,24 @@ struct DiffContentView: View {
 
     private var hasChanges: Bool { model.analysis?.hasChanges ?? false }
 
+    /// Full toolbar when there is room; a compact icon-only variant in narrow columns.
     private var toolbar: some View {
-        HStack(spacing: 10) {
+        ViewThatFits(in: .horizontal) {
+            toolbarContent(compact: false)
+            toolbarContent(compact: true)
+        }
+    }
+
+    private func toolbarContent(compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 10) {
             if let diff = model.analysis?.diff, !diff.isBinary {
                 DiffStatsView(additions: diff.additions, deletions: diff.deletions)
-                if let blocks = model.render?.changeBlocks, !blocks.isEmpty {
+                    .fixedSize()
+                if !compact, let blocks = model.render?.changeBlocks, !blocks.isEmpty {
                     Text("\(blocks.count) \(blocks.count == 1 ? "change" : "changes")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
             }
             if model.showsSpinner {
@@ -118,9 +128,20 @@ struct DiffContentView: View {
             .fixedSize()
             .disabled(!hasChanges)
 
-            Toggle("Ignore Whitespace", isOn: $ignoreWhitespace)
-                .toggleStyle(.checkbox)
+            if compact {
+                Toggle(isOn: $ignoreWhitespace) {
+                    Label("Ignore Whitespace", systemImage: "space")
+                }
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .fixedSize()
                 .help("Ignore whitespace differences")
+            } else {
+                Toggle("Ignore Whitespace", isOn: $ignoreWhitespace)
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+                    .help("Ignore whitespace differences")
+            }
 
             Picker("Context", selection: contextBinding) {
                 Text("3 Lines").tag(3)
@@ -142,6 +163,7 @@ struct DiffContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .labelStyle(compact ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon))
             .fixedSize()
             .help("Side by side or unified layout")
 
@@ -274,4 +296,12 @@ private struct ComputingOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+
+/// Type-erased label style so the toolbar can switch styles by width.
+struct AnyLabelStyle: LabelStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: LabelStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
