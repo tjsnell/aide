@@ -125,7 +125,9 @@ final class MarkdownRendererTests: XCTestCase {
         let html = render("```js title=x\nconst a = 1;\n```")
         XCTAssertTrue(html.contains("<code class=\"language-js\">"), html)
         XCTAssertTrue(html.contains("data-lang=\"JavaScript\""), html)
-        XCTAssertTrue(html.contains("const a = 1;"))
+        let text = html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        XCTAssertTrue(text.contains("const a = 1;"), html)
+        XCTAssertTrue(html.contains("<span class=\"tok-keyword\">const</span>"), html)
     }
 
     func testUnknownLanguageAndIndentedCode() {
