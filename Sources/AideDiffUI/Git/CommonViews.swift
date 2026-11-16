@@ -138,35 +138,54 @@ struct CommitDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+            if compact {
                 Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
                     .font(.headline)
-                    .lineLimit(expanded ? nil : 2)
+                    .lineLimit(3)
                     .textSelection(.enabled)
-                Spacer()
-                ForEach(commit.refs, id: \.self) { RefBadge(ref: $0) }
-            }
-            HStack(spacing: 8) {
-                Label(commit.authorName, systemImage: "person.crop.circle")
-                    .help(commit.authorEmail)
-                Label(GitFormat.absolute(commit.authorDate), systemImage: "calendar")
-                Text("(\(GitFormat.relative(commit.authorDate)))")
-                Spacer(minLength: 4)
-                Text(compact ? commit.id.short : commit.id.rawValue)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(commit.id.rawValue, forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
+                    .help(commit.subject)
+                if !commit.refs.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(commit.refs, id: \.self) { RefBadge(ref: $0) }
+                    }
                 }
-                .buttonStyle(.borderless)
-                .help("Copy commit hash")
+                Label("\(commit.authorName), \(GitFormat.relative(commit.authorDate))", systemImage: "person.crop.circle")
+                    .help("\(commit.authorEmail)\n\(GitFormat.absolute(commit.authorDate))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(commit.id.short)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                    copyHashButton
+                }
+                .foregroundStyle(.secondary)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                        .font(.headline)
+                        .lineLimit(expanded ? nil : 2)
+                        .textSelection(.enabled)
+                    Spacer()
+                    ForEach(commit.refs, id: \.self) { RefBadge(ref: $0) }
+                }
+                HStack(spacing: 8) {
+                    Label(commit.authorName, systemImage: "person.crop.circle")
+                        .help(commit.authorEmail)
+                    Label(GitFormat.absolute(commit.authorDate), systemImage: "calendar")
+                    Text("(\(GitFormat.relative(commit.authorDate)))")
+                    Spacer(minLength: 4)
+                    Text(commit.id.rawValue)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .truncationMode(.middle)
+                    copyHashButton
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
             let body = commit.body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty && !compact {
                 Text(body)
@@ -184,6 +203,18 @@ struct CommitDetailView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var copyHashButton: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(commit.id.rawValue, forType: .string)
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .help("Copy commit hash")
     }
 }
 

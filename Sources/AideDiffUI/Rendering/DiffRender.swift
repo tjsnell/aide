@@ -49,7 +49,7 @@ final class DiffRender: @unchecked Sendable {
             let expandable = gap.count > 0 ? gap.id : nil
             let hint = gap.count > 0 ? "↕ Show \(gap.count) unchanged \(gap.count == 1 ? "line" : "lines")" : ""
             left.append(header ?? hint, style: .separator, gutter: [""], expandsGap: expandable)
-            right.append(header == nil ? "" : hint, style: .separator, gutter: [""], expandsGap: expandable)
+            right.append(hint, style: .separator, gutter: [""], expandsGap: expandable)
         }
         func appendSide(_ builder: inout PaneBuilder, _ line: DiffLine?, old: Bool) {
             guard let line else {

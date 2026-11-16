@@ -249,7 +249,10 @@ final class LinePaneView: NSView {
     override init(frame frameRect: NSRect) {
         let storage = NSTextStorage()
         let layoutManager = NSLayoutManager()
-        layoutManager.allowsNonContiguousLayout = true
+        // Contiguous layout: non-contiguous layout places far-away fragments at *estimated*
+        // positions, which would misalign text with the fixed-height line backgrounds/gutter.
+        // Fixed line heights and no wrapping keep full layout cheap (~20k lines is fast).
+        layoutManager.allowsNonContiguousLayout = false
         layoutManager.backgroundLayoutEnabled = true
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))

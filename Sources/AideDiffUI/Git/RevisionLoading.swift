@@ -134,6 +134,7 @@ struct RevisionDiffView: View {
                 loaded(old: sides.old, new: sides.new)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: request) { await load() }
     }
 

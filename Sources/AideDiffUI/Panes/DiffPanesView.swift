@@ -120,9 +120,11 @@ final class DiffPaneController: ObservableObject {
             let next = forward ? current + 1 : current - 1
             target = blocks.indices.contains(next) ? next : nil
         } else {
-            let reference = view.left.lineAtVisibleFraction(0.25)
-            target = forward ? blocks.firstIndex { $0.lowerBound > reference }
-                             : blocks.lastIndex { $0.lowerBound < reference }
+            // Relative to the first visible line: "next" is the first change starting on or
+            // below it, "previous" the last one starting above it.
+            let top = max(0, view.left.lineAtVisibleFraction(0))
+            target = forward ? blocks.firstIndex { $0.lowerBound >= top }
+                             : blocks.lastIndex { $0.lowerBound < top }
         }
         guard let target else { NSSound.beep(); return false }
         currentChange = target
