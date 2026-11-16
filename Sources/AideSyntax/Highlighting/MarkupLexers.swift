@@ -289,8 +289,10 @@ final class CSSLexer: Lexer, @unchecked Sendable {
         }
     }
 
+    /// End of a CSS identifier starting at `i`; always consumes at least one character so
+    /// callers make progress even on stray characters (e.g. `*` hacks).
     private func identEnd(_ src: Source, _ i: Int) -> Int {
-        var j = i
+        var j = i + 1
         while j < src.end {
             let c = src.buf[j]
             if isIdent(c) || c == C.minus { j += 1 }

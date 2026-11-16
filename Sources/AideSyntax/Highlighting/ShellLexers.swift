@@ -62,10 +62,10 @@ final class ShellLexer: Lexer, @unchecked Sendable {
                 var j = i + 1
                 while j < end && src.buf[j] != C.squote { j += 1 }
                 j = min(j + 1, end)
-                sink.emit(i, j, .string); i = j; commandPosition = false; continue
+                sink.emit(i, j, .string); let i0 = i; i = j; if src[i0 - 1] != C.eq { commandPosition = false }; continue
             }
             if c == C.dquote || c == C.backtick {
-                i = scanDoubleQuoted(src, i, quote: c, sink: sink); commandPosition = false; continue
+                let i0 = i; i = scanDoubleQuoted(src, i, quote: c, sink: sink); if src[i0 - 1] != C.eq { commandPosition = false }; continue
             }
             if c == C.dollar {
                 if src[i + 1] == C.squote {   // $'ansi-c'
@@ -74,7 +74,7 @@ final class ShellLexer: Lexer, @unchecked Sendable {
                     j = min(j + 1, end)
                     sink.emit(i, j, .string); i = j; continue
                 }
-                if let e = scanExpansion(src, i, sink: sink) { i = e; commandPosition = false; continue }
+                if let e = scanExpansion(src, i, sink: sink) { if src[i - 1] != C.eq { commandPosition = false }; i = e; continue }
             }
             // Heredoc operator.
             if c == C.lt && src[i + 1] == C.lt && src[i + 2] != C.lt {
@@ -117,7 +117,10 @@ final class ShellLexer: Lexer, @unchecked Sendable {
                     if (i..<nameEnd).allSatisfy({ isIdent(src.buf[$0]) }) {
                         sink.emit(i, nameEnd, .variable)
                         sink.emit(nameEnd, e + 1, .operator)
-                        i = e + 1; continue
+                        i = e + 1
+                        // An unquoted value is plain text; the command (if any) follows it.
+                        while i < end && Self.isWordChar(src.buf[i]) { i += 1 }
+                        continue
                     }
                 }
                 // Continue the word past `=` (e.g. --flag=value).
@@ -137,7 +140,8 @@ final class ShellLexer: Lexer, @unchecked Sendable {
                 } else if commandPosition {
                     if word == "[" || word == "[[" || word == "]]" || word == "]" || word == "{" || word == "}" || word == "!" {
                         sink.emit(i, e, .operator)
-                        commandPosition = word != "]" && word != "]]"
+                        // `[ -f x ]` / `[[ … ]]` take arguments; `{` / `!` precede a command.
+                        commandPosition = word == "{" || word == "!"
                         i = e; continue
                     }
                     sink.emit(i, e, .function)
