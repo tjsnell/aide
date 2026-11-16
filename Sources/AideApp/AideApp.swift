@@ -15,6 +15,9 @@ struct AideApp: App {
         WindowGroup("Aide", id: WindowID.workspace) {
             WorkspaceWindow()
         }
+        // Files opened from Finder/Dock are routed by AppDelegate.application(_:open:);
+        // don't let SwiftUI spawn an extra window for each external event.
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 1200, height: 780)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
