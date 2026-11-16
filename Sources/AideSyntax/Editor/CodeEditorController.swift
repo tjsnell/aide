@@ -53,9 +53,9 @@ public final class CodeEditorController: ObservableObject {
 
     // MARK: - Scrolling
 
-    /// Scrolls so 1-based `line` is visible, placed per `position`; optionally selects it
-    /// (placing the caret at its start when `select` is false is not done — the selection
-    /// is left alone).
+    /// Scrolls so 1-based `line` (clamped) is shown per `position` (`.top` by default, which
+    /// suits preview scroll sync; use `.center` for go-to-line). With `select`, the line's
+    /// text is selected and the view focused; otherwise the selection is left unchanged.
     public func scrollTo(line: Int, select: Bool = false, position: CodeScrollPosition = .top) {
         guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer,
               let index = lineIndex() else { return }

@@ -133,8 +133,7 @@ final class CodeLexer: Lexer, @unchecked Sendable {
             if isSpace(c) { i += 1; continue }
 
             // Line comments.
-            if let lc = matchLineComment(src, i) {
-                _ = lc
+            if matchesLineComment(src, i) {
                 let e = src.lineEnd(from: i)
                 sink.emit(i, e, .comment); i = e; continue
             }
@@ -397,14 +396,10 @@ final class CodeLexer: Lexer, @unchecked Sendable {
         return hasLetter
     }
 
-    @inline(__always) private func matchLineComment(_ src: Source, _ i: Int) -> [UInt16]? {
+    @inline(__always) private func matchesLineComment(_ src: Source, _ i: Int) -> Bool {
         let c = src.buf[i]
-        for lc in spec.lineComments where lc[0] == c && src.matches(lc, at: i) {
-            // `#` comments must not swallow Ruby's `#{` outside strings — harmless; but in
-            // Swift-like languages `#` is never a comment, so specs don't list it there.
-            return lc
-        }
-        return nil
+        for lc in spec.lineComments where lc[0] == c && src.matches(lc, at: i) { return true }
+        return false
     }
 
     @inline(__always) private func stringRule(_ src: Source, _ i: Int) -> StringRule? {
