@@ -6,3 +6,4 @@ build/
 dist/
 *.xcodeproj/xcuserdata/
 DerivedData/
+.claude/worktrees/
