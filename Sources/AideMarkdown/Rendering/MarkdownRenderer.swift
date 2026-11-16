@@ -1,0 +1,230 @@
+import Foundation
+import Markdown
+import AideCore
+import AideSyntax
+
+/// Options for `MarkdownRenderer.renderDocument(_:title:baseURL:options:)`.
+public struct MarkdownDocumentOptions: Hashable, Sendable {
+    /// Which color scheme(s) the page's CSS supports.
+    public enum ColorScheme: String, Hashable, Sendable {
+        /// Light and dark via `prefers-color-scheme` (follows the web view's appearance).
+        case automatic
+        /// Always light (used for print / PDF).
+        case light
+        /// Always dark.
+        case dark
+    }
+
+    public var colorScheme: ColorScheme
+    /// Include the preview script (scroll sync, link interception, copy buttons).
+    public var includeScripts: Bool
+    /// Render YAML front matter as a small collapsible table above the content.
+    public var showFrontMatter: Bool
+    /// Extra CSS appended after the built-in stylesheet.
+    public var extraCSS: String
+
+    public init(colorScheme: ColorScheme = .automatic, includeScripts: Bool = true,
+                showFrontMatter: Bool = true, extraCSS: String = "") {
+        self.colorScheme = colorScheme; self.includeScripts = includeScripts
+        self.showFrontMatter = showFrontMatter; self.extraCSS = extraCSS
+    }
+
+    /// Interactive in-app preview (default).
+    public static let preview = MarkdownDocumentOptions()
+    /// Standalone HTML export: automatic colors, no scripts.
+    public static let export = MarkdownDocumentOptions(includeScripts: false)
+    /// Printing / PDF: light colors, no scripts.
+    public static let print = MarkdownDocumentOptions(colorScheme: .light, includeScripts: false)
+}
+
+/// Converts markdown (CommonMark + GitHub Flavored Markdown) to HTML using swift-markdown.
+///
+/// Output features: GitHub-style heading anchors, `data-line` attributes (1-based source lines)
+/// on block elements for scroll sync, syntax-highlighted fenced code, task lists, aligned tables,
+/// GitHub alerts (`> [!NOTE]`), YAML front matter stripping, Mermaid source blocks.
+/// Thread-safe: may be called from any thread.
+public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
+    public static let shared = MarkdownRenderer()
+    public init() {}
+
+    static let parseOptions: ParseOptions = [.disableSmartOpts]
+
+    /// Element id of the container whose innerHTML holds the rendered fragment in `renderDocument`.
+    public static let contentElementID = "aide-content"
+
+    // MARK: Fragment
+
+    /// Renders an HTML fragment (body content only), including front matter.
+    public func renderFragment(_ markdown: String) -> String {
+        renderFragment(markdown, showFrontMatter: true)
+    }
+
+    /// Renders an HTML fragment; `showFrontMatter` controls whether YAML front matter is shown.
+    public func renderFragment(_ markdown: String, showFrontMatter: Bool) -> String {
+        let (frontMatter, body) = FrontMatter.split(markdown)
+        let document = Document(parsing: body, options: Self.parseOptions)
+        var visitor = HTMLRenderVisitor()
+        visitor.visit(document)
+        guard showFrontMatter, let fm = frontMatter else { return visitor.out }
+        return Self.frontMatterHTML(fm) + visitor.out
+    }
+
+    private static func frontMatterHTML(_ fm: FrontMatter) -> String {
+        var html = "<details class=\"front-matter\" data-line=\"1\"><summary>Front matter</summary>\n"
+        if let pairs = fm.flatPairs, !pairs.isEmpty {
+            html += "<table>\n<tbody>\n"
+            for (k, v) in pairs {
+                html += "<tr><th>\(HTML.escape(k))</th><td>\(HTML.escape(v))</td></tr>\n"
+            }
+            html += "</tbody>\n</table>\n"
+        } else {
+            html += "<pre><code class=\"language-yaml\">\(SyntaxHighlighter.shared.highlightedHTML(fm.yaml, language: .yaml))</code></pre>\n"
+        }
+        return html + "</details>\n"
+    }
+
+    // MARK: Document
+
+    /// Renders a complete standalone HTML page for the in-app preview (light + dark, scripts).
+    public func renderDocument(_ markdown: String, title: String, baseURL: URL?) -> String {
+        renderDocument(markdown, title: title, baseURL: baseURL, options: .preview)
+    }
+
+    /// Renders a complete standalone HTML page.
+    /// - Parameters:
+    ///   - baseURL: The markdown file (or its directory); emitted as `<base href>` so relative
+    ///     links and images resolve.
+    ///   - options: Color scheme / scripts / front matter options.
+    public func renderDocument(_ markdown: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions) -> String {
+        let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter)
+        return Self.page(body: fragment, title: title, baseURL: baseURL, options: options)
+    }
+
+    /// Wraps an already-rendered fragment into a full page.
+    static func page(body: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions) -> String {
+        let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        var head = "<meta charset=\"utf-8\">\n"
+        head += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        // Scripts embedded in the markdown are blocked; only our nonce'd script runs.
+        head += "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-\(nonce)'; object-src 'none'\">\n"
+        switch options.colorScheme {
+        case .automatic: head += "<meta name=\"color-scheme\" content=\"light dark\">\n"
+        case .light: head += "<meta name=\"color-scheme\" content=\"light\">\n"
+        case .dark: head += "<meta name=\"color-scheme\" content=\"dark\">\n"
+        }
+        if let baseURL {
+            head += "<base href=\"\(HTML.attribute(baseURL.absoluteString))\">\n"
+        }
+        head += "<title>\(HTML.escape(title))</title>\n"
+        head += "<style>\n\(stylesheet(for: options.colorScheme))\n\(options.extraCSS)\n</style>\n"
+
+        let schemeClass: String
+        switch options.colorScheme {
+        case .automatic: schemeClass = "scheme-auto"
+        case .light: schemeClass = "scheme-light"
+        case .dark: schemeClass = "scheme-dark"
+        }
+        var html = "<!DOCTYPE html>\n<html class=\"\(schemeClass)\">\n<head>\n\(head)</head>\n<body>\n"
+        html += "<article id=\"\(contentElementID)\" class=\"markdown-body\">\n\(body)</article>\n"
+        if options.includeScripts {
+            html += "<script nonce=\"\(nonce)\">\n\(Resources.previewScript)\n</script>\n"
+        }
+        html += "</body>\n</html>\n"
+        return html
+    }
+
+    /// Built-in CSS plus syntax token colors for the requested scheme.
+    static func stylesheet(for scheme: MarkdownDocumentOptions.ColorScheme) -> String {
+        var css = Resources.stylesheet
+        switch scheme {
+        case .automatic:
+            css += "\n/* Syntax tokens */\n" + SyntaxTheme.light.css()
+            css += "\n@media (prefers-color-scheme: dark) {\n" + SyntaxTheme.dark.css() + "\n}\n"
+        case .light:
+            css += "\n/* Syntax tokens */\n" + SyntaxTheme.light.css()
+        case .dark:
+            css += "\n/* Syntax tokens */\n" + SyntaxTheme.dark.css()
+        }
+        return css
+    }
+
+    // MARK: Outline & statistics
+
+    /// Headings in document order with the same anchors `renderFragment` emits.
+    public func outline(of markdown: String) -> [OutlineItem] {
+        let (_, body) = FrontMatter.split(markdown)
+        let document = Document(parsing: body, options: Self.parseOptions)
+        var collector = OutlineCollector()
+        collector.visit(document)
+        return collector.items
+    }
+
+    /// Word/character/line counts and an estimated reading time (200 words per minute).
+    /// Words are counted from rendered text (markup syntax and front matter excluded).
+    public func statistics(of markdown: String) -> MarkdownStatistics {
+        let (_, body) = FrontMatter.split(markdown)
+        let document = Document(parsing: body, options: Self.parseOptions)
+        var collector = PlainTextCollector()
+        collector.visit(document)
+        let words = Self.countWords(collector.text)
+        let minutes = words == 0 ? 0 : max(1, Int((Double(words) / 200.0).rounded(.up)))
+        return MarkdownStatistics(words: words, characters: markdown.count,
+                                  lines: TextContent.lines(of: markdown).count, readingMinutes: minutes)
+    }
+
+    static func countWords(_ text: String) -> Int {
+        var count = 0
+        var inWord = false
+        for scalar in text.unicodeScalars {
+            let isWordChar = CharacterSet.alphanumerics.contains(scalar) || scalar == "'" || scalar == "\u{2019}" || scalar == "_"
+            if isWordChar {
+                if !inWord, CharacterSet.alphanumerics.contains(scalar) { count += 1; inWord = true }
+            } else {
+                inWord = false
+            }
+        }
+        return count
+    }
+}
+
+/// Collects headings with GitHub anchors.
+struct OutlineCollector: MarkupWalker {
+    var items: [OutlineItem] = []
+    private var slugger = HeadingSlugger()
+
+    mutating func visitHeading(_ heading: Heading) {
+        let title = heading.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let anchor = slugger.uniqueSlug(heading.plainText)
+        items.append(OutlineItem(level: min(max(heading.level, 1), 6), title: title, anchor: anchor,
+                                 sourceLine: heading.range?.lowerBound.line ?? 1))
+    }
+}
+
+/// Collects human-readable text for word counting.
+struct PlainTextCollector: MarkupWalker {
+    var text = ""
+    mutating func visitText(_ t: Text) { text += t.string }
+    mutating func visitInlineCode(_ c: InlineCode) { text += c.code }
+    mutating func visitCodeBlock(_ c: CodeBlock) { text += "\n" + c.code + "\n" }
+    mutating func visitSoftBreak(_ b: SoftBreak) { text += " " }
+    mutating func visitLineBreak(_ b: LineBreak) { text += " " }
+    mutating func visitParagraph(_ p: Paragraph) { text += "\n"; descendInto(p); text += "\n" }
+    mutating func visitHeading(_ h: Heading) { text += "\n"; descendInto(h); text += "\n" }
+    mutating func visitTableCell(_ c: Table.Cell) { text += " "; descendInto(c); text += " " }
+    mutating func visitImage(_ i: Image) { text += " " + i.plainText + " " }
+}
+
+/// Bundled web resources.
+enum Resources {
+    static let stylesheet: String = load("markdown", "css")
+    static let previewScript: String = load("preview", "js")
+
+    private static func load(_ name: String, _ ext: String) -> String {
+        guard let url = Bundle.module.url(forResource: name, withExtension: ext),
+              let s = try? String(contentsOf: url, encoding: .utf8) else {
+            assertionFailure("Missing AideMarkdown resource \(name).\(ext)")
+            return ""
+        }
+        return s
+    }
+}
