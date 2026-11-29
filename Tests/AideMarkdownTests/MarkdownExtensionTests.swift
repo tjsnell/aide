@@ -10,7 +10,8 @@ final class MarkdownExtensionTests: XCTestCase {
 
     func testDefaults() {
         XCTAssertEqual(MarkdownExtension.defaultSet,
-                       [.tables, .fencedCode, .intraWordEmphasis, .strikethrough, .footnotes])
+                       [.tables, .fencedCode, .intraWordEmphasis, .strikethrough, .footnotes,
+                        .codeHighlighting, .math, .mathDollar, .taskLists, .frontMatter])
         let defaults = UserDefaults(suiteName: "aide.ext.test")!
         defaults.removePersistentDomain(forName: "aide.ext.test")
         XCTAssertEqual(MarkdownExtension.enabled(in: defaults), MarkdownExtension.defaultSet)
@@ -40,7 +41,7 @@ final class MarkdownExtensionTests: XCTestCase {
 
     func testFencedCode() {
         let md = "```swift\nlet x = 1\n```\n\n    indented\n"
-        XCTAssertTrue(render(md, [.fencedCode]).contains("data-lang=\"Swift\""))
+        XCTAssertTrue(render(md, [.fencedCode, .codeHighlighting]).contains("data-lang=\"Swift\""))
         let off = render(md, none)
         XCTAssertTrue(off.contains("<p data-line=\"1\"><code>let x = 1</code></p>"), off)
         XCTAssertTrue(off.contains("<pre data-line=\"5\"><code>indented</code></pre>"), off)
@@ -116,5 +117,100 @@ final class MarkdownExtensionTests: XCTestCase {
         let html = MarkdownRenderer.shared.renderDocument("a ==b==", title: "t", baseURL: nil,
                                                           options: .init(extensions: [.highlight]))
         XCTAssertTrue(html.contains("<mark>b</mark>"))
+    }
+}
+
+final class MarkdownRenderingOptionTests: XCTestCase {
+    private func render(_ md: String, _ ext: Set<MarkdownExtension>) -> String {
+        MarkdownRenderer.shared.renderFragment(md, showFrontMatter: true, extensions: ext)
+    }
+
+    func testCodeHighlighting() {
+        let md = "```swift\nlet x = 1\n```"
+        XCTAssertTrue(render(md, [.fencedCode, .codeHighlighting]).contains("tok-keyword"))
+        let off = render(md, [.fencedCode])
+        XCTAssertFalse(off.contains("tok-"), off)
+        XCTAssertTrue(off.contains("let x = 1"), off)
+    }
+
+    func testTaskLists() {
+        let md = "- [ ] todo\n- [x] done\n"
+        XCTAssertTrue(render(md, [.taskLists]).contains("type=\"checkbox\""))
+        let off = render(md, [])
+        XCTAssertFalse(off.contains("checkbox"), off)
+        XCTAssertTrue(off.contains("<li data-line=\"1\">[ ] todo</li>"), off)
+        XCTAssertTrue(off.contains("[x] done"), off)
+    }
+
+    func testFrontMatter() {
+        let md = "---\ntitle: Hi\n---\n# Body\n"
+        XCTAssertTrue(render(md, [.frontMatter]).contains("front-matter"))
+        let off = render(md, [])
+        XCTAssertFalse(off.contains("front-matter"), off)
+        XCTAssertTrue(off.contains("<hr"), off)
+    }
+
+    func testNewlineBreaks() {
+        XCTAssertTrue(render("a\nb", [.newlineBreaks]).contains("a<br />\nb"))
+        XCTAssertTrue(render("a\nb", []).contains("<p data-line=\"1\">a\nb</p>"))
+    }
+
+    func testMathDelimiters() {
+        let ext: Set<MarkdownExtension> = [.math, .mathDollar]
+        let html = render("Inline $a_1 * b_2$ and \\(x^2\\), display:\n\n$$\n\\sum_{i=1}^n i\n$$\n\nend \\[y\\]", ext)
+        XCTAssertTrue(html.contains("<span class=\"math math-inline\">a_1 * b_2</span>"), html)
+        XCTAssertTrue(html.contains("<span class=\"math math-inline\">x^2</span>"), html)
+        XCTAssertTrue(html.contains("<span class=\"math math-display\">\\sum_{i=1}^n i</span>"), html)
+        XCTAssertTrue(html.contains("<span class=\"math math-display\">y</span>"), html)
+        XCTAssertFalse(html.contains("<em>"), html)
+        XCTAssertFalse(html.contains("\u{E002}"), html)
+        // Line numbers after a multi-line formula are unchanged.
+        XCTAssertTrue(html.contains("<p data-line=\"7\">end"), html)
+    }
+
+    func testDollarRules() {
+        let ext: Set<MarkdownExtension> = [.math, .mathDollar]
+        let math = "class=\"math"
+        XCTAssertFalse(render("costs $5 and $10", ext).contains(math))
+        XCTAssertFalse(render("$ not math$", ext).contains(math))
+        XCTAssertFalse(render("$x$ here", [.math]).contains(math), "single $ needs the dollar option")
+        XCTAssertTrue(render("$x$ here", ext).contains("math-inline"))
+        XCTAssertFalse(render("escaped \\$x$", ext).contains(math))
+    }
+
+    func testMathSkipsCode() {
+        let ext: Set<MarkdownExtension> = [.math, .mathDollar, .fencedCode]
+        let html = render("`$x$` and\n\n```\n$$y$$\n```\n", ext)
+        XCTAssertFalse(html.contains("class=\"math"), html)
+        XCTAssertTrue(html.contains("<code>$x$</code>"), html)
+        XCTAssertTrue(html.contains("$$y$$"), html)
+    }
+
+    func testMathOffLeavesText() {
+        XCTAssertTrue(render("$$x$$", []).contains("$$x$$"))
+    }
+
+    func testMathScriptOnlyWhenNeeded() {
+        let r = MarkdownRenderer.shared
+        let exportPlain = r.renderDocument("hi", title: "t", baseURL: nil, options: .init(includeScripts: false, extensions: [.math]))
+        XCTAssertFalse(exportPlain.contains("katex"))
+        let exportMath = r.renderDocument("$$x$$", title: "t", baseURL: nil, options: .init(includeScripts: false, extensions: [.math]))
+        XCTAssertTrue(exportMath.contains("katex.min.js"))
+        let preview = r.renderDocument("hi", title: "t", baseURL: nil, options: .init(extensions: [.math]))
+        XCTAssertTrue(preview.contains("aideRenderMath"))
+        let noMath = r.renderDocument("$$x$$", title: "t", baseURL: nil, options: .init(extensions: []))
+        XCTAssertFalse(noMath.contains("katex"))
+    }
+
+    func testForcedCodeTheme() {
+        let css = MarkdownRenderer.stylesheet(for: .automatic, codeTheme: .dark)
+        XCTAssertTrue(css.contains(".markdown-body pre { background: #1f1f24"), css.suffix(300).description)
+        XCTAssertFalse(MarkdownRenderer.stylesheet(for: .automatic, codeTheme: .automatic).contains(".markdown-body pre { background"))
+    }
+
+    func testCustomStyleIsAppended() {
+        let html = MarkdownRenderer.page(body: "", title: "t", baseURL: nil, options: .export, customCSS: "/*CUSTOM*/")
+        let builtIn = html.range(of: ".markdown-body")!.lowerBound
+        XCTAssertGreaterThan(html.range(of: "/*CUSTOM*/")!.lowerBound, builtIn)
     }
 }

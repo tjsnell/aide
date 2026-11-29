@@ -69,7 +69,11 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     public func renderFragment(_ markdown: String, showFrontMatter: Bool,
                                extensions: Set<MarkdownExtension>? = nil) -> String {
         let extensions = extensions ?? MarkdownExtension.enabled()
-        var (frontMatter, body) = FrontMatter.split(markdown)
+        var (frontMatter, body) = extensions.contains(.frontMatter) ? FrontMatter.split(markdown) : (nil, markdown)
+        var math: [MathSpan] = []
+        if extensions.contains(.math) {
+            (body, math) = MathExtractor.extract(from: body, dollarInline: extensions.contains(.mathDollar))
+        }
         var footnotes: FootnoteState?
         if extensions.contains(.footnotes) {
             let extracted = FootnoteState.extract(from: body)
@@ -77,16 +81,16 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
             if !extracted.definitions.isEmpty { footnotes = FootnoteState(definitions: extracted.definitions) }
         }
         let document = Document(parsing: body, options: Self.parseOptions(for: extensions))
-        var visitor = HTMLRenderVisitor(extensions: extensions, source: body, footnotes: footnotes)
+        var visitor = HTMLRenderVisitor(extensions: extensions, source: body, footnotes: footnotes, math: math)
         visitor.visit(document)
         var html = visitor.out
-        if let footnotes { html += Self.footnotesHTML(footnotes, extensions: extensions) }
+        if let footnotes { html += Self.footnotesHTML(footnotes, extensions: extensions, math: math) }
         guard showFrontMatter, let fm = frontMatter else { return html }
         return Self.frontMatterHTML(fm) + html
     }
 
     /// The numbered list of referenced footnotes, each with a link back to its first reference.
-    private static func footnotesHTML(_ footnotes: FootnoteState, extensions: Set<MarkdownExtension>) -> String {
+    private static func footnotesHTML(_ footnotes: FootnoteState, extensions: Set<MarkdownExtension>, math: [MathSpan]) -> String {
         guard !footnotes.order.isEmpty else { return "" }
         var items = ""
         var index = 0
@@ -97,7 +101,7 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
             guard let definition = footnotes.definitions[id] else { continue }
             let document = Document(parsing: definition.text, options: parseOptions(for: extensions))
             var visitor = HTMLRenderVisitor(extensions: extensions, source: definition.text,
-                                            lineOffset: definition.line - 1, footnotes: footnotes)
+                                            lineOffset: definition.line - 1, footnotes: footnotes, math: math)
             visitor.visit(document)
             var body = visitor.out
             let backref = "<a href=\"#\(HTML.attribute(FootnoteState.referenceAnchor(id)))\" class=\"footnote-backref\" aria-label=\"Back to reference\">↩</a>"
@@ -138,12 +142,16 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     ///     links and images resolve.
     ///   - options: Color scheme / scripts / front matter options.
     public func renderDocument(_ markdown: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions) -> String {
-        let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter, extensions: options.extensions)
-        return Self.page(body: fragment, title: title, baseURL: baseURL, options: options)
+        let extensions = options.extensions ?? MarkdownExtension.enabled()
+        let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter, extensions: extensions)
+        return Self.page(body: fragment, title: title, baseURL: baseURL, options: options,
+                         math: extensions.contains(.math), codeTheme: CodeBlockTheme.current(),
+                         customCSS: MarkdownStyles.selectedCustomCSS())
     }
 
     /// Wraps an already-rendered fragment into a full page.
-    static func page(body: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions) -> String {
+    static func page(body: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions,
+                     math: Bool = false, codeTheme: CodeBlockTheme = .automatic, customCSS: String = "") -> String {
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var head = "<meta charset=\"utf-8\">\n"
         head += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
@@ -158,7 +166,7 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
             head += "<base href=\"\(HTML.attribute(baseURL.absoluteString))\">\n"
         }
         head += "<title>\(HTML.escape(title))</title>\n"
-        head += "<style>\n\(stylesheet(for: options.colorScheme))\n\(options.extraCSS)\n</style>\n"
+        head += "<style>\n\(stylesheet(for: options.colorScheme, codeTheme: codeTheme))\n\(customCSS)\n\(options.extraCSS)\n</style>\n"
 
         let schemeClass: String
         switch options.colorScheme {
@@ -171,13 +179,72 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
         if options.includeScripts {
             html += "<script nonce=\"\(nonce)\">\n\(Resources.previewScript)\n</script>\n"
         }
+        // The interactive preview may gain formulas as the user types; exports only need it if present.
+        if math && (options.includeScripts || body.contains("class=\"math ")) {
+            html += "<script nonce=\"\(nonce)\">\n\(mathScript(nonce: nonce))\n</script>\n"
+        }
         html += "</body>\n</html>\n"
         return html
     }
 
+    /// KaTeX (from the jsDelivr CDN, pinned with subresource integrity), loaded on demand the
+    /// first time the page contains a `.math` element. Formulas show as TeX source until then,
+    /// or if the network is unavailable.
+    static let katexVersion = "0.16.11"
+    static func mathScript(nonce: String) -> String {
+        let base = "https://cdn.jsdelivr.net/npm/katex@\(katexVersion)/dist/"
+        return """
+        (function () {
+          var loading = false;
+          function render(root) {
+            var els = (root || document).querySelectorAll(".math:not([data-rendered])");
+            if (!els.length) return;
+            if (!window.katex) { load(); return; }
+            for (var i = 0; i < els.length; i++) {
+              var el = els[i];
+              try {
+                window.katex.render(el.textContent, el, { displayMode: el.classList.contains("math-display"), throwOnError: false });
+                el.setAttribute("data-rendered", "1");
+              } catch (e) {}
+            }
+          }
+          function load() {
+            if (loading) return;
+            loading = true;
+            var css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = "\(base)katex.min.css";
+            css.integrity = "sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+";
+            css.crossOrigin = "anonymous";
+            document.head.appendChild(css);
+            var js = document.createElement("script");
+            js.src = "\(base)katex.min.js";
+            js.integrity = "sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg";
+            js.crossOrigin = "anonymous";
+            js.nonce = "\(nonce)";
+            js.onload = function () { render(document); };
+            js.onerror = function () { loading = false; };
+            document.head.appendChild(js);
+          }
+          window.aideRenderMath = render;
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { render(document); });
+          else render(document);
+        })();
+        """
+    }
+
     /// Built-in CSS plus syntax token colors for the requested scheme.
-    static func stylesheet(for scheme: MarkdownDocumentOptions.ColorScheme) -> String {
+    static func stylesheet(for scheme: MarkdownDocumentOptions.ColorScheme, codeTheme: CodeBlockTheme = .automatic) -> String {
         var css = Resources.stylesheet
+        switch codeTheme {
+        case .light, .dark:
+            let theme = codeTheme == .dark ? SyntaxTheme.dark : SyntaxTheme.light
+            css += "\n/* Syntax tokens (\(theme.name)) */\n" + theme.css(adaptive: false)
+            css += ".markdown-body pre { background: \(SyntaxTheme.cssColor(theme.background)); color: \(SyntaxTheme.cssColor(theme.foreground)); }\n"
+            return css
+        case .automatic:
+            break
+        }
         switch scheme {
         case .automatic:
             css += "\n/* Syntax tokens */\n" + SyntaxTheme.light.css()
@@ -194,8 +261,9 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
 
     /// Headings in document order with the same anchors `renderFragment` emits.
     public func outline(of markdown: String) -> [OutlineItem] {
-        let (_, body) = FrontMatter.split(markdown)
-        let document = Document(parsing: body, options: Self.parseOptions(for: MarkdownExtension.enabled()))
+        let extensions = MarkdownExtension.enabled()
+        let body = extensions.contains(.frontMatter) ? FrontMatter.split(markdown).1 : markdown
+        let document = Document(parsing: body, options: Self.parseOptions(for: extensions))
         var collector = OutlineCollector()
         collector.visit(document)
         return collector.items

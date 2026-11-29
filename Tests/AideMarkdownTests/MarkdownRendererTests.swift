@@ -233,7 +233,9 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertTrue(html.contains("prefers-color-scheme: dark"))
         XCTAssertTrue(html.contains("window.aideScrollToLine"))
         XCTAssertTrue(html.contains("Content-Security-Policy"))
-        XCTAssertFalse(html.contains("http://") || html.contains("https://"), "no external resources")
+        let noMath = renderer.renderDocument("# Hi", title: "t", baseURL: base,
+                                             options: .init(extensions: MarkdownExtension.defaultSet.subtracting([.math])))
+        XCTAssertFalse(noMath.contains("http://") || noMath.contains("https://"), "no external resources without math")
     }
 
     func testExportDocumentHasNoScripts() {

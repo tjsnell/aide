@@ -15,6 +15,7 @@ public enum MarkdownExporter {
         panel.allowedContentTypes = [.html]
         panel.nameFieldStringValue = fileName(suggestedName, ext: "html")
         panel.canCreateDirectories = true
+        panel.directoryURL = baseURL.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() } ?? DefaultFolder.url()
         present(panel) { url in
             do {
                 try writeHTML(markdown: markdown, title: title(from: suggestedName), baseURL: baseURL, to: url)
@@ -30,6 +31,7 @@ public enum MarkdownExporter {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = fileName(suggestedName, ext: "pdf")
         panel.canCreateDirectories = true
+        panel.directoryURL = baseURL.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() } ?? DefaultFolder.url()
         present(panel) { url in
             Task { @MainActor in
                 do {

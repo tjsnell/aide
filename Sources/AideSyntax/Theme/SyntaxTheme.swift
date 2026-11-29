@@ -141,7 +141,7 @@ public struct SyntaxTheme: Sendable {
     }
 
     /// `#rrggbb` or `rgba(...)` for an NSColor (converted to sRGB).
-    static func cssColor(_ color: NSColor) -> String {
+    public static func cssColor(_ color: NSColor) -> String {
         guard let c = color.usingColorSpace(.sRGB) else { return "inherit" }
         let r = Int((c.redComponent * 255).rounded()), g = Int((c.greenComponent * 255).rounded())
         let b = Int((c.blueComponent * 255).rounded())

@@ -1,5 +1,7 @@
 import SwiftUI
+import AppKit
 import AideCore
+import AideMarkdown
 
 /// Preferences window (⌘,). All values live in UserDefaults under `SettingsKey`.
 struct SettingsView: View {
@@ -13,6 +15,8 @@ struct SettingsView: View {
                 .tabItem { Label("Diff", systemImage: "arrow.left.arrow.right") }
             MarkdownSettings()
                 .tabItem { Label("Markdown", systemImage: "doc.richtext") }
+            RenderingSettings()
+                .tabItem { Label("Rendering", systemImage: "paintpalette") }
         }
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
@@ -112,7 +116,7 @@ private struct MarkdownSettings: View {
                 HStack {
                     Spacer()
                     Button("Restore Defaults") {
-                        for ext in MarkdownExtension.allCases { UserDefaults.standard.removeObject(forKey: ext.settingsKey) }
+                        for ext in MarkdownExtension.allCases where ext.group != .rendering { UserDefaults.standard.removeObject(forKey: ext.settingsKey) }
                     }
                 }
             }
@@ -137,17 +141,115 @@ private struct ExtensionGroup: View {
 }
 
 private struct ExtensionToggle: View {
+    enum Style { case checkbox, `switch` }
     let ext: MarkdownExtension
+    let style: Style
     @AppStorage private var isOn: Bool
 
-    init(ext: MarkdownExtension) {
+    init(ext: MarkdownExtension, style: Style = .checkbox) {
         self.ext = ext
+        self.style = style
         _isOn = AppStorage(wrappedValue: ext.enabledByDefault, ext.settingsKey)
     }
 
     var body: some View {
-        Toggle(ext.title, isOn: $isOn)
-            .toggleStyle(.checkbox)
-            .help(ext.help)
+        if style == .checkbox {
+            Toggle(ext.title, isOn: $isOn).toggleStyle(.checkbox).help(ext.help)
+        } else {
+            Toggle(ext.title, isOn: $isOn).help(ext.help)
+        }
+    }
+}
+
+private struct RenderingSettings: View {
+    @AppStorage(SettingsKey.markdownStyle) private var style = MarkdownStyles.builtIn
+    @AppStorage(SettingsKey.markdownStyleRevision) private var styleRevision = 0
+    @AppStorage(SettingsKey.markdownCodeTheme) private var codeTheme: CodeBlockTheme = .automatic
+    @AppStorage(MarkdownExtension.codeHighlighting.settingsKey) private var highlighting = true
+    @AppStorage(MarkdownExtension.math.settingsKey) private var math = true
+    @AppStorage(SettingsKey.defaultFolder) private var defaultFolder = ""
+    @State private var styles = MarkdownStyles.available()
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("CSS") {
+                    HStack {
+                        Picker("CSS", selection: $style) {
+                            ForEach(styles, id: \.self) { Text($0).tag($0) }
+                            if !styles.contains(style) { Text("\(style) (missing)").tag(style) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button("Reveal") {
+                            NSWorkspace.shared.activateFileViewerSelecting([MarkdownStyles.ensureDirectory()])
+                        }
+                        .help("Show the styles folder in Finder. Add .css files there; they apply on top of the GitHub style.")
+                        Button("Reload") {
+                            styles = MarkdownStyles.available()
+                            styleRevision += 1
+                        }
+                        .help("Re-read the styles folder and refresh open previews")
+                    }
+                }
+            }
+
+            Section {
+                ExtensionToggle(ext: .codeHighlighting, style: .switch)
+                Picker("Theme", selection: $codeTheme) {
+                    ForEach(CodeBlockTheme.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .disabled(!highlighting)
+                .padding(.leading, 16)
+            }
+
+            Section {
+                ExtensionToggle(ext: .math, style: .switch)
+                ExtensionToggle(ext: .mathDollar, style: .switch)
+                    .disabled(!math)
+                    .padding(.leading, 16)
+            } footer: {
+                Text("Math support requires an Internet connection (KaTeX is loaded from cdn.jsdelivr.net).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                ExtensionToggle(ext: .taskLists, style: .switch)
+                ExtensionToggle(ext: .frontMatter, style: .switch)
+                ExtensionToggle(ext: .newlineBreaks, style: .switch)
+            }
+
+            Section {
+                LabeledContent("Default path") {
+                    HStack {
+                        if let url = DefaultFolder.url() {
+                            Label(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), systemImage: "folder")
+                                .lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Text("None").foregroundStyle(.secondary)
+                        }
+                        Button("Choose…", action: chooseFolder)
+                        if !defaultFolder.isEmpty {
+                            Button("Clear") { defaultFolder = "" }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Where Open and Save panels start when no document or folder suggests a location.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { styles = MarkdownStyles.available() }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.directoryURL = DefaultFolder.url()
+        if panel.runModal() == .OK, let url = panel.url { defaultFolder = url.path }
     }
 }

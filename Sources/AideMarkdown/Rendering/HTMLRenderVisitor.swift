@@ -45,15 +45,18 @@ struct HTMLRenderVisitor: MarkupVisitor {
     /// Added to source lines in `data-line` (for snippets re-parsed out of a larger document).
     private let lineOffset: Int
     private let footnotes: FootnoteState?
+    /// Formulas whose placeholders appear in the source (see `MathExtractor`).
+    private let math: [MathSpan]
     private var linkDepth = 0
 
     init(extensions: Set<MarkdownExtension> = MarkdownExtension.defaultSet, source: String = "",
-         lineOffset: Int = 0, footnotes: FootnoteState? = nil,
+         lineOffset: Int = 0, footnotes: FootnoteState? = nil, math: [MathSpan] = [],
          highlighter: @escaping (String, Language) -> String = { SyntaxHighlighter.shared.highlightedHTML($0, language: $1) }) {
         self.extensions = extensions
         self.sourceLines = source.split(separator: "\n", omittingEmptySubsequences: false).map { Array($0.utf8) }
         self.lineOffset = lineOffset
         self.footnotes = footnotes
+        self.math = math
         self.highlighter = highlighter
     }
 
@@ -80,7 +83,8 @@ struct HTMLRenderVisitor: MarkupVisitor {
     }
 
     private mutating func renderText(_ string: String) {
-        out += InlineExtensions(extensions: extensions, footnotes: footnotes, allowAutolink: linkDepth == 0).render(string)
+        let html = InlineExtensions(extensions: extensions, footnotes: footnotes, allowAutolink: linkDepth == 0).render(string)
+        out += math.isEmpty ? html : MathExtractor.restore(in: html, spans: math)
     }
 
     /// Byte at 1-based `line` / 0-based `index`, or nil outside the source.
@@ -179,7 +183,7 @@ struct HTMLRenderVisitor: MarkupVisitor {
 
         var body: String
         var label = langWord
-        if let lang = Language.fromFenceInfo(info), lang != .plainText {
+        if extensions.contains(.codeHighlighting), let lang = Language.fromFenceInfo(info), lang != .plainText {
             body = highlighter(code, lang)
             label = lang.displayName
         } else {
@@ -281,7 +285,7 @@ struct HTMLRenderVisitor: MarkupVisitor {
     }
 
     private func containsTasks(_ list: Markup) -> Bool {
-        list.children.contains { ($0 as? ListItem)?.checkbox != nil }
+        extensions.contains(.taskLists) && list.children.contains { ($0 as? ListItem)?.checkbox != nil }
     }
 
     mutating func visitUnorderedList(_ list: UnorderedList) {
@@ -304,7 +308,12 @@ struct HTMLRenderVisitor: MarkupVisitor {
     }
 
     mutating func visitListItem(_ item: ListItem) {
-        if let checkbox = item.checkbox {
+        if let checkbox = item.checkbox, !extensions.contains(.taskLists) {
+            // Without the extension the marker is ordinary text.
+            out += "<li\(lineAttr(item))>"
+            let marker = checkbox == .checked ? "[x] " : "[ ] "
+            if item.child(at: 0) is Paragraph { pendingCheckbox = marker } else { out += marker }
+        } else if let checkbox = item.checkbox {
             let checked = checkbox == .checked ? " checked" : ""
             out += "<li class=\"task-list-item\"\(lineAttr(item))>"
             let input = "<input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled\(checked) /> "
@@ -334,7 +343,7 @@ struct HTMLRenderVisitor: MarkupVisitor {
                 .joined(separator: "\n")
             var nested = HTMLRenderVisitor(extensions: extensions, source: snippet,
                                            lineOffset: lineOffset + range.lowerBound.line - 1,
-                                           footnotes: footnotes, highlighter: highlighter)
+                                           footnotes: footnotes, math: math, highlighter: highlighter)
             nested.visit(Document(parsing: snippet, options: MarkdownRenderer.parseOptions(for: extensions)))
             out += nested.out
             return
@@ -407,7 +416,9 @@ struct HTMLRenderVisitor: MarkupVisitor {
 
     mutating func visitInlineHTML(_ inlineHTML: InlineHTML) { out += inlineHTML.rawHTML }
 
-    mutating func visitSoftBreak(_ softBreak: SoftBreak) { out += "\n" }
+    mutating func visitSoftBreak(_ softBreak: SoftBreak) {
+        out += extensions.contains(.newlineBreaks) ? "<br />\n" : "\n"
+    }
 
     mutating func visitLineBreak(_ lineBreak: LineBreak) { out += "<br />\n" }
 

@@ -137,8 +137,9 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
     private var pendingScripts: [String] = []
     private var tempFileURL: URL?
     private let renderer = MarkdownRenderer.shared
-    /// Extensions the shown page was rendered with; a preference change re-renders.
-    private var renderedExtensions = MarkdownExtension.enabled()
+    /// Rendering preferences the shown page was built with; a change reloads the page.
+    private var renderedSettings = RenderSettings.current()
+    private var currentBaseURL: URL?
     private var defaultsObserver: NSObjectProtocol?
 
     func makeWebView() -> WKWebView {
@@ -161,10 +162,14 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
     }
 
     private func extensionsMayHaveChanged() {
-        let current = MarkdownExtension.enabled()
-        guard current != renderedExtensions else { return }
-        renderedExtensions = current
-        if pageReady { applyFragment(desiredMarkdown) } else { appliedMarkdown = nil }
+        let current = RenderSettings.current()
+        guard current != renderedSettings else { return }
+        renderedSettings = current
+        // Styles live in the page head, so rebuild the whole page, then return to the same place.
+        let line = controller?.topVisibleLine ?? 1
+        loadedBaseURL = nil
+        update(markdown: desiredMarkdown, baseURL: currentBaseURL)
+        if line > 1 { scrollTo(line: line, animated: false) }
     }
 
     func teardown() {
@@ -179,6 +184,7 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
 
     func update(markdown: String, baseURL: URL?) {
         desiredMarkdown = markdown
+        currentBaseURL = baseURL
         let baseChanged: Bool
         if case .some(let loaded) = loadedBaseURL { baseChanged = loaded != baseURL } else { baseChanged = true }
 
@@ -327,5 +333,19 @@ enum MarkdownLinkRouter {
         default:
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+/// The preferences that affect rendered output.
+private struct RenderSettings: Equatable {
+    var extensions: Set<MarkdownExtension>
+    var style: String
+    var styleRevision: Int
+    var codeTheme: CodeBlockTheme
+
+    static func current() -> RenderSettings {
+        RenderSettings(extensions: MarkdownExtension.enabled(), style: MarkdownStyles.selected(),
+                       styleRevision: UserDefaults.standard.integer(forKey: SettingsKey.markdownStyleRevision),
+                       codeTheme: CodeBlockTheme.current())
     }
 }

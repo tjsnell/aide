@@ -219,6 +219,7 @@ final class Workspace: ObservableObject {
         panel.canChooseFiles = !foldersOnly
         panel.allowsMultipleSelection = !foldersOnly
         panel.prompt = "Open"
+        panel.directoryURL = rootURL ?? DefaultFolder.url()
         panel.message = foldersOnly ? "Choose a folder to browse." : "Choose files or a folder to open."
         Task {
             let response = await runPanel(panel)
@@ -236,7 +237,7 @@ final class Workspace: ObservableObject {
                 panel.canChooseFiles = true
                 panel.canChooseDirectories = false
                 panel.allowsMultipleSelection = chosen.isEmpty
-                panel.directoryURL = chosen.first?.deletingLastPathComponent() ?? rootURL
+                panel.directoryURL = chosen.first?.deletingLastPathComponent() ?? rootURL ?? DefaultFolder.url()
                 panel.prompt = "Compare"
                 panel.message = chosen.isEmpty
                     ? "Choose two files to compare (or one, then pick the second)."
@@ -422,7 +423,7 @@ final class Workspace: ObservableObject {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = tab.descriptor?.displayName ?? "Untitled.md"
-        panel.directoryURL = tab.fileURL?.deletingLastPathComponent() ?? rootURL
+        panel.directoryURL = tab.fileURL?.deletingLastPathComponent() ?? rootURL ?? DefaultFolder.url()
         if tab.isMarkdown, let md = UTType("net.daringfireball.markdown") {
             panel.allowedContentTypes = [md, .plainText]
             panel.allowsOtherFileTypes = true

@@ -89,6 +89,7 @@
       if (key in openDetails) fresh[j].open = openDetails[key];
     }
     decorate();
+    if (window.aideRenderMath) window.aideRenderMath(content());
     suppressReportUntil = Date.now() + 100;
     window.scrollTo(x, y);
   };
