@@ -358,3 +358,15 @@ abbr[title] { text-decoration: underline dotted; }
 @media (max-width: 600px) {
   body { padding: 16px; }
 }
+
+/* Optional extensions */
+u { text-decoration: underline; text-underline-offset: 2px; }
+q { quotes: "\201C" "\201D" "\2018" "\2019"; }
+sup.footnote-ref a { text-decoration: none; padding: 0 1px; }
+sup.footnote-ref a::before { content: "["; }
+sup.footnote-ref a::after { content: "]"; }
+section.footnotes { margin-top: 32px; font-size: 85%; color: var(--fg-muted); }
+section.footnotes hr { margin: 0 0 12px; }
+section.footnotes ol { padding-left: 2em; }
+section.footnotes li p { margin: 4px 0; }
+a.footnote-backref { text-decoration: none; font-family: -apple-system, sans-serif; }

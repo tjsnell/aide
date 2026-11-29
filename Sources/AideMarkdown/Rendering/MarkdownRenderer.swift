@@ -22,11 +22,13 @@ public struct MarkdownDocumentOptions: Hashable, Sendable {
     public var showFrontMatter: Bool
     /// Extra CSS appended after the built-in stylesheet.
     public var extraCSS: String
+    /// Syntax extensions to apply; nil uses the user's preferences.
+    public var extensions: Set<MarkdownExtension>?
 
     public init(colorScheme: ColorScheme = .automatic, includeScripts: Bool = true,
-                showFrontMatter: Bool = true, extraCSS: String = "") {
+                showFrontMatter: Bool = true, extraCSS: String = "", extensions: Set<MarkdownExtension>? = nil) {
         self.colorScheme = colorScheme; self.includeScripts = includeScripts
-        self.showFrontMatter = showFrontMatter; self.extraCSS = extraCSS
+        self.showFrontMatter = showFrontMatter; self.extraCSS = extraCSS; self.extensions = extensions
     }
 
     /// Interactive in-app preview (default).
@@ -47,7 +49,10 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     public static let shared = MarkdownRenderer()
     public init() {}
 
-    static let parseOptions: ParseOptions = [.disableSmartOpts]
+    /// Parser options for a set of extensions (Smartypants is cmark's smart punctuation).
+    static func parseOptions(for extensions: Set<MarkdownExtension>) -> ParseOptions {
+        extensions.contains(.smartypants) ? [] : [.disableSmartOpts]
+    }
 
     /// Element id of the container whose innerHTML holds the rendered fragment in `renderDocument`.
     public static let contentElementID = "aide-content"
@@ -60,13 +65,50 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     }
 
     /// Renders an HTML fragment; `showFrontMatter` controls whether YAML front matter is shown.
-    public func renderFragment(_ markdown: String, showFrontMatter: Bool) -> String {
-        let (frontMatter, body) = FrontMatter.split(markdown)
-        let document = Document(parsing: body, options: Self.parseOptions)
-        var visitor = HTMLRenderVisitor()
+    /// `extensions` defaults to the user's preferences.
+    public func renderFragment(_ markdown: String, showFrontMatter: Bool,
+                               extensions: Set<MarkdownExtension>? = nil) -> String {
+        let extensions = extensions ?? MarkdownExtension.enabled()
+        var (frontMatter, body) = FrontMatter.split(markdown)
+        var footnotes: FootnoteState?
+        if extensions.contains(.footnotes) {
+            let extracted = FootnoteState.extract(from: body)
+            body = extracted.body
+            if !extracted.definitions.isEmpty { footnotes = FootnoteState(definitions: extracted.definitions) }
+        }
+        let document = Document(parsing: body, options: Self.parseOptions(for: extensions))
+        var visitor = HTMLRenderVisitor(extensions: extensions, source: body, footnotes: footnotes)
         visitor.visit(document)
-        guard showFrontMatter, let fm = frontMatter else { return visitor.out }
-        return Self.frontMatterHTML(fm) + visitor.out
+        var html = visitor.out
+        if let footnotes { html += Self.footnotesHTML(footnotes, extensions: extensions) }
+        guard showFrontMatter, let fm = frontMatter else { return html }
+        return Self.frontMatterHTML(fm) + html
+    }
+
+    /// The numbered list of referenced footnotes, each with a link back to its first reference.
+    private static func footnotesHTML(_ footnotes: FootnoteState, extensions: Set<MarkdownExtension>) -> String {
+        guard !footnotes.order.isEmpty else { return "" }
+        var items = ""
+        var index = 0
+        // Definitions may reference further footnotes, which append to `order` as they render.
+        while index < footnotes.order.count {
+            let id = footnotes.order[index]
+            index += 1
+            guard let definition = footnotes.definitions[id] else { continue }
+            let document = Document(parsing: definition.text, options: parseOptions(for: extensions))
+            var visitor = HTMLRenderVisitor(extensions: extensions, source: definition.text,
+                                            lineOffset: definition.line - 1, footnotes: footnotes)
+            visitor.visit(document)
+            var body = visitor.out
+            let backref = "<a href=\"#\(HTML.attribute(FootnoteState.referenceAnchor(id)))\" class=\"footnote-backref\" aria-label=\"Back to reference\">↩</a>"
+            if let close = body.range(of: "</p>", options: .backwards) {
+                body.insert(contentsOf: " " + backref, at: close.lowerBound)
+            } else {
+                body += "<p>\(backref)</p>\n"
+            }
+            items += "<li id=\"\(HTML.attribute(FootnoteState.anchor(id)))\" data-line=\"\(definition.line)\">\n\(body)</li>\n"
+        }
+        return "<section class=\"footnotes\">\n<hr />\n<ol>\n\(items)</ol>\n</section>\n"
     }
 
     private static func frontMatterHTML(_ fm: FrontMatter) -> String {
@@ -96,7 +138,7 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     ///     links and images resolve.
     ///   - options: Color scheme / scripts / front matter options.
     public func renderDocument(_ markdown: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions) -> String {
-        let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter)
+        let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter, extensions: options.extensions)
         return Self.page(body: fragment, title: title, baseURL: baseURL, options: options)
     }
 
@@ -153,7 +195,7 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     /// Headings in document order with the same anchors `renderFragment` emits.
     public func outline(of markdown: String) -> [OutlineItem] {
         let (_, body) = FrontMatter.split(markdown)
-        let document = Document(parsing: body, options: Self.parseOptions)
+        let document = Document(parsing: body, options: Self.parseOptions(for: MarkdownExtension.enabled()))
         var collector = OutlineCollector()
         collector.visit(document)
         return collector.items
@@ -163,7 +205,7 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
     /// Words are counted from rendered text (markup syntax and front matter excluded).
     public func statistics(of markdown: String) -> MarkdownStatistics {
         let (_, body) = FrontMatter.split(markdown)
-        let document = Document(parsing: body, options: Self.parseOptions)
+        let document = Document(parsing: body, options: Self.parseOptions(for: MarkdownExtension.enabled()))
         var collector = PlainTextCollector()
         collector.visit(document)
         let words = Self.countWords(collector.text)

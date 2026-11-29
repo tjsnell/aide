@@ -95,7 +95,59 @@ private struct MarkdownSettings: View {
                 Text("Preview").tag(PreviewMode.preview)
             }
             Toggle("Synchronize editor and preview scrolling", isOn: $syncScroll)
+
+            Section {
+                HStack(alignment: .top, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ExtensionGroup(title: "Document formatting", group: .document)
+                        ExtensionGroup(title: "Block formatting", group: .block)
+                    }
+                    ExtensionGroup(title: "Inline formatting", group: .inline)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Extensions")
+            } footer: {
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") {
+                        for ext in MarkdownExtension.allCases { UserDefaults.standard.removeObject(forKey: ext.settingsKey) }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Checkboxes for one group of markdown extensions.
+private struct ExtensionGroup: View {
+    let title: String
+    let group: MarkdownExtension.Group
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(MarkdownExtension.allCases.filter { $0.group == group }, id: \.self) { ext in
+                ExtensionToggle(ext: ext)
+            }
+        }
+    }
+}
+
+private struct ExtensionToggle: View {
+    let ext: MarkdownExtension
+    @AppStorage private var isOn: Bool
+
+    init(ext: MarkdownExtension) {
+        self.ext = ext
+        _isOn = AppStorage(wrappedValue: ext.enabledByDefault, ext.settingsKey)
+    }
+
+    var body: some View {
+        Toggle(ext.title, isOn: $isOn)
+            .toggleStyle(.checkbox)
+            .help(ext.help)
     }
 }

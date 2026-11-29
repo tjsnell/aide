@@ -39,8 +39,21 @@ struct HTMLRenderVisitor: MarkupVisitor {
     /// Checkbox HTML waiting to be emitted at the start of a task item's first paragraph.
     private var pendingCheckbox: String?
     private let highlighter: (String, Language) -> String
+    private let extensions: Set<MarkdownExtension>
+    /// Source lines (UTF-8) of the parsed text, for inspecting emphasis delimiters.
+    private let sourceLines: [[UInt8]]
+    /// Added to source lines in `data-line` (for snippets re-parsed out of a larger document).
+    private let lineOffset: Int
+    private let footnotes: FootnoteState?
+    private var linkDepth = 0
 
-    init(highlighter: @escaping (String, Language) -> String = { SyntaxHighlighter.shared.highlightedHTML($0, language: $1) }) {
+    init(extensions: Set<MarkdownExtension> = MarkdownExtension.defaultSet, source: String = "",
+         lineOffset: Int = 0, footnotes: FootnoteState? = nil,
+         highlighter: @escaping (String, Language) -> String = { SyntaxHighlighter.shared.highlightedHTML($0, language: $1) }) {
+        self.extensions = extensions
+        self.sourceLines = source.split(separator: "\n", omittingEmptySubsequences: false).map { Array($0.utf8) }
+        self.lineOffset = lineOffset
+        self.footnotes = footnotes
         self.highlighter = highlighter
     }
 
@@ -48,11 +61,67 @@ struct HTMLRenderVisitor: MarkupVisitor {
 
     private func lineAttr(_ markup: Markup) -> String {
         guard let line = markup.range?.lowerBound.line else { return "" }
-        return " data-line=\"\(line)\""
+        return " data-line=\"\(line + lineOffset)\""
     }
 
+    /// Visits children, rendering each run of adjacent text nodes as one string so the
+    /// text-level extensions see `[^1]`, `==x==` etc. even when cmark split them.
     private mutating func visitChildren(_ markup: Markup) {
-        for child in markup.children { visit(child) }
+        var pendingText = ""
+        for child in markup.children {
+            if let text = child as? Text {
+                pendingText += text.string
+                continue
+            }
+            if !pendingText.isEmpty { renderText(pendingText); pendingText = "" }
+            visit(child)
+        }
+        if !pendingText.isEmpty { renderText(pendingText) }
+    }
+
+    private mutating func renderText(_ string: String) {
+        out += InlineExtensions(extensions: extensions, footnotes: footnotes, allowAutolink: linkDepth == 0).render(string)
+    }
+
+    /// Byte at 1-based `line` / 0-based `index`, or nil outside the source.
+    private func sourceByte(line: Int, index: Int) -> UInt8? {
+        guard line >= 1, line <= sourceLines.count, index >= 0, index < sourceLines[line - 1].count else { return nil }
+        return sourceLines[line - 1][index]
+    }
+
+    /// The opening delimiter character (`*`, `_`, `~`) of an inline span, read from source.
+    private func delimiterCharacter(_ markup: Markup) -> Character? {
+        guard let start = markup.range?.lowerBound,
+              let byte = sourceByte(line: start.line, index: start.column - 1) else { return nil }
+        return Character(UnicodeScalar(byte))
+    }
+
+    /// Number of repeated delimiter characters opening the span (e.g. 1 or 2 for `~`).
+    private func delimiterRun(_ markup: Markup) -> Int {
+        guard let start = markup.range?.lowerBound, let first = sourceByte(line: start.line, index: start.column - 1) else { return 0 }
+        var n = 0
+        while sourceByte(line: start.line, index: start.column - 1 + n) == first { n += 1 }
+        return n
+    }
+
+    private static func isWordByte(_ byte: UInt8?) -> Bool {
+        guard let byte else { return false }
+        return byte >= 0x80 || (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+    }
+
+    /// True when a span's delimiters touch letters/digits outside it, as in `foo*bar*` or `*foo*bar`.
+    private func isIntraWord(_ markup: Markup) -> Bool {
+        guard let range = markup.range else { return false }
+        let before = sourceByte(line: range.lowerBound.line, index: range.lowerBound.column - 2)
+        let after = sourceByte(line: range.upperBound.line, index: range.upperBound.column - 1)
+        return Self.isWordByte(before) || Self.isWordByte(after)
+    }
+
+    /// Renders a span's children between literal delimiters (an extension that is turned off).
+    private mutating func renderLiterally(_ markup: Markup, delimiter: String) {
+        out += HTML.escape(delimiter)
+        visitChildren(markup)
+        out += HTML.escape(delimiter)
     }
 
     mutating func defaultVisit(_ markup: Markup) { visitChildren(markup) }
@@ -96,6 +165,13 @@ struct HTMLRenderVisitor: MarkupVisitor {
         let info = (codeBlock.language ?? "").trimmingCharacters(in: .whitespaces)
         let langWord = info.split(separator: " ").first.map(String.init) ?? ""
 
+        if !extensions.contains(.fencedCode), isFenced(codeBlock) {
+            // Without the extension the fences are ordinary text: an inline code span.
+            let collapsed = code.split(whereSeparator: \.isNewline).joined(separator: " ")
+            out += "<p\(lineAttr(codeBlock))><code>\(HTML.escape(collapsed))</code></p>\n"
+            return
+        }
+
         if langWord.lowercased() == "mermaid" {
             out += "<pre class=\"mermaid\" data-lang=\"Mermaid\"\(lineAttr(codeBlock))><code class=\"language-mermaid\">\(HTML.escape(code))</code></pre>\n"
             return
@@ -113,6 +189,12 @@ struct HTMLRenderVisitor: MarkupVisitor {
         let cls = langWord.isEmpty ? "" : " class=\"language-\(HTML.attribute(langWord.lowercased()))\""
         let dataLang = label.isEmpty ? "" : " data-lang=\"\(HTML.attribute(label))\""
         out += "<pre\(dataLang)\(lineAttr(codeBlock))><code\(cls)>\(body)</code></pre>\n"
+    }
+
+    private func isFenced(_ codeBlock: CodeBlock) -> Bool {
+        guard let start = codeBlock.range?.lowerBound, start.line <= sourceLines.count else { return false }
+        let line = sourceLines[start.line - 1].drop(while: { $0 == 0x20 })
+        return line.starts(with: Array("```".utf8)) || line.starts(with: Array("~~~".utf8))
     }
 
     mutating func visitHTMLBlock(_ html: HTMLBlock) {
@@ -243,6 +325,20 @@ struct HTMLRenderVisitor: MarkupVisitor {
     // MARK: Tables
 
     mutating func visitTable(_ table: Table) {
+        if !extensions.contains(.tables), let range = table.range, range.lowerBound.line <= sourceLines.count {
+            // Without the extension the rows are a plain paragraph: re-parse the source with the
+            // pipes escaped so cmark can't see a table.
+            let last = min(range.upperBound.line, sourceLines.count)
+            let snippet = sourceLines[(range.lowerBound.line - 1)..<last]
+                .map { String(decoding: $0, as: UTF8.self).replacingOccurrences(of: "|", with: "\\|") }
+                .joined(separator: "\n")
+            var nested = HTMLRenderVisitor(extensions: extensions, source: snippet,
+                                           lineOffset: lineOffset + range.lowerBound.line - 1,
+                                           footnotes: footnotes, highlighter: highlighter)
+            nested.visit(Document(parsing: snippet, options: MarkdownRenderer.parseOptions(for: extensions)))
+            out += nested.out
+            return
+        }
         let alignments = table.columnAlignments
         func alignAttr(_ column: Int) -> String {
             guard column < alignments.count, let a = alignments[column] else { return "" }
@@ -280,17 +376,28 @@ struct HTMLRenderVisitor: MarkupVisitor {
 
     // MARK: Inlines
 
-    mutating func visitText(_ text: Text) { out += HTML.escape(text.string) }
+    mutating func visitText(_ text: Text) { renderText(text.string) }
 
     mutating func visitEmphasis(_ emphasis: Emphasis) {
-        out += "<em>"; visitChildren(emphasis); out += "</em>"
+        let delimiter = delimiterCharacter(emphasis)
+        if !extensions.contains(.intraWordEmphasis), isIntraWord(emphasis) {
+            return renderLiterally(emphasis, delimiter: String(delimiter ?? "*"))
+        }
+        let tag = extensions.contains(.underline) && delimiter == "_" ? "u" : "em"
+        out += "<\(tag)>"; visitChildren(emphasis); out += "</\(tag)>"
     }
 
     mutating func visitStrong(_ strong: Strong) {
+        if !extensions.contains(.intraWordEmphasis), isIntraWord(strong) {
+            return renderLiterally(strong, delimiter: String(repeating: delimiterCharacter(strong) ?? "*", count: 2))
+        }
         out += "<strong>"; visitChildren(strong); out += "</strong>"
     }
 
     mutating func visitStrikethrough(_ strikethrough: Strikethrough) {
+        if !extensions.contains(.strikethrough) {
+            return renderLiterally(strikethrough, delimiter: String(repeating: "~", count: max(delimiterRun(strikethrough), 1)))
+        }
         out += "<del>"; visitChildren(strikethrough); out += "</del>"
     }
 
@@ -309,7 +416,9 @@ struct HTMLRenderVisitor: MarkupVisitor {
         var attrs = " href=\"\(HTML.attribute(href))\""
         if let title = link.title, !title.isEmpty { attrs += " title=\"\(HTML.attribute(title))\"" }
         out += "<a\(attrs)>"
+        linkDepth += 1
         visitChildren(link)
+        linkDepth -= 1
         out += "</a>"
     }
 

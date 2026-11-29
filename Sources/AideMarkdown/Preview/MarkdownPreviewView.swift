@@ -137,8 +137,15 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
     private var pendingScripts: [String] = []
     private var tempFileURL: URL?
     private let renderer = MarkdownRenderer.shared
+    /// Extensions the shown page was rendered with; a preference change re-renders.
+    private var renderedExtensions = MarkdownExtension.enabled()
+    private var defaultsObserver: NSObjectProtocol?
 
     func makeWebView() -> WKWebView {
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.extensionsMayHaveChanged() }
+        }
         let config = WKWebViewConfiguration()
         let contentController = WKUserContentController()
         contentController.add(WeakScriptMessageHandler(self), name: "aideTopLine")
@@ -153,7 +160,16 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
         return webView
     }
 
+    private func extensionsMayHaveChanged() {
+        let current = MarkdownExtension.enabled()
+        guard current != renderedExtensions else { return }
+        renderedExtensions = current
+        if pageReady { applyFragment(desiredMarkdown) } else { appliedMarkdown = nil }
+    }
+
     func teardown() {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+        defaultsObserver = nil
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         webView?.navigationDelegate = nil
         if let tempFileURL { try? FileManager.default.removeItem(at: tempFileURL) }
