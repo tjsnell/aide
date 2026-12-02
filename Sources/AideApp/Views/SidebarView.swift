@@ -72,8 +72,8 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func folderMenu(_ url: URL) -> some View {
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-        Button("Copy Path") { copyPath(url) }
+        FileLocationMenuItems(url: url, workspace: workspace)
+        Divider()
         Button("Refresh") { workspace.refreshFileTree() }
     }
 }
@@ -152,14 +152,13 @@ struct FileTreeRow: View {
         Button("Select for Compare") { workspace.compareCandidate = node.url }
         Button("Compare With…") { workspace.compareTwoFilesInteractively(first: node.url) }
         Divider()
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) }
-        Button("Copy Path") { copyPath(node.url) }
+        FileLocationMenuItems(url: node.url, workspace: workspace)
     }
 
     @ViewBuilder
     private var folderMenu: some View {
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([node.url]) }
-        Button("Copy Path") { copyPath(node.url) }
+        FileLocationMenuItems(url: node.url, workspace: workspace)
+        Divider()
         Button("Refresh") { node.refresh() }
     }
 }
@@ -173,10 +172,4 @@ extension GitBadge {
         case .renamed: return .blue
         }
     }
-}
-
-@MainActor
-func copyPath(_ url: URL) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(url.path, forType: .string)
 }

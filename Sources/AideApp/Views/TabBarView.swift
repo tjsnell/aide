@@ -67,8 +67,9 @@ private struct TabItemView: View {
                 .disabled(workspace.tabs.count < 2)
             if let url = tab.fileURL {
                 Divider()
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                Button("Copy Path") { copyPath(url) }
+                FileLocationMenuItems(url: url, workspace: workspace,
+                                      extraRoots: [tab.repository?.rootURL].compactMap { $0 })
+                Divider()
                 Button("Show File History") { workspace.showFileHistory(for: url) }
             }
         }
