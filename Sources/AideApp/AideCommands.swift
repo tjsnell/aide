@@ -102,6 +102,7 @@ struct AideCommands: Commands {
             Button("Refresh Folder") { focusedWorkspace?.refreshFileTree() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(focusedWorkspace?.rootURL == nil)
+            Menu("Sort Files") { FileTreeSortMenuItems() }
             Divider()
         }
 

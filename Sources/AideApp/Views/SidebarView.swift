@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AideCore
 
 /// Sidebar: lazily loaded folder tree with git badges, plus a Git section when the folder is a repo.
 struct SidebarView: View {
@@ -37,15 +38,20 @@ struct SidebarView: View {
 
             if let root = workspace.rootNode {
                 Section {
-                    if let children = root.children {
-                        ForEach(children) { FileTreeRow(node: $0, workspace: workspace) }
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
+                    FileTreeChildren(node: root, workspace: workspace)
                 } header: {
                     HStack {
                         Text(root.name)
                         Spacer()
+                        Menu {
+                            FileTreeSortMenuItems()
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("Sort and Show Dates")
                         Button {
                             workspace.refreshFileTree()
                         } label: {
@@ -78,22 +84,34 @@ struct SidebarView: View {
     }
 }
 
+/// A folder's loaded entries in the user's sort order, or a spinner while it lists.
+struct FileTreeChildren: View {
+    @ObservedObject var node: FileNode
+    @ObservedObject var workspace: Workspace
+    private let options = FileTreeOptions()
+
+    var body: some View {
+        if let children = node.sortedChildren(options.order) {
+            ForEach(children) { FileTreeRow(node: $0, workspace: workspace) }
+            if let error = node.loadError {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            ProgressView().controlSize(.small)
+        }
+    }
+}
+
 /// One file or folder row; folders expand lazily.
 struct FileTreeRow: View {
     @ObservedObject var node: FileNode
     @ObservedObject var workspace: Workspace
+    private let options = FileTreeOptions()
 
     var body: some View {
         if node.isDirectory {
             DisclosureGroup(isExpanded: $node.isExpanded) {
-                if let children = node.children {
-                    ForEach(children) { FileTreeRow(node: $0, workspace: workspace) }
-                    if let error = node.loadError {
-                        Text(error).font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+                FileTreeChildren(node: node, workspace: workspace)
             } label: {
                 label
                     .contentShape(Rectangle())
@@ -115,6 +133,13 @@ struct FileTreeRow: View {
                 Image(nsImage: icon)
             }
             Spacer(minLength: 4)
+            if options.showDates, let date = node.modificationDate {
+                Text(FileDateFormat.short(date))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             if node.isDirectory {
                 if workspace.folderHasChanges(node.url) {
                     Circle().fill(Color.orange.opacity(0.8)).frame(width: 6, height: 6)
@@ -127,7 +152,12 @@ struct FileTreeRow: View {
                     .help(badge.help)
             }
         }
-        .help(node.url.abbreviatedPath)
+        .help(tooltip)
+    }
+
+    private var tooltip: String {
+        guard let date = node.modificationDate else { return node.url.abbreviatedPath }
+        return "\(node.url.abbreviatedPath)\nModified \(FileDateFormat.long(date))"
     }
 
     private var icon: NSImage {

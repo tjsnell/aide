@@ -23,12 +23,24 @@ final class FileNode: ObservableObject, Identifiable {
         didSet { if isExpanded && children == nil { loadChildren() } }
     }
     @Published private(set) var loadError: String?
+    /// Content modification date, as of the last listing of the parent folder.
+    @Published private(set) var modificationDate: Date?
 
     private var isLoading = false
 
-    init(url: URL, isDirectory: Bool) {
+    init(url: URL, isDirectory: Bool, modificationDate: Date? = nil) {
         self.url = url.standardizedFileURL
         self.isDirectory = isDirectory
+        self.modificationDate = modificationDate
+    }
+
+    var sortFields: FileSortFields {
+        FileSortFields(name: name, isDirectory: isDirectory, modified: modificationDate)
+    }
+
+    /// Children in the given order; nil until loaded.
+    func sortedChildren(_ order: FileSortOrder) -> [FileNode]? {
+        children.map { order.sorted($0) { $0.sortFields } }
     }
 
     /// Lists the directory off the main thread.
@@ -37,7 +49,7 @@ final class FileNode: ObservableObject, Identifiable {
         isLoading = true
         let dir = url
         Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<[(URL, Bool)], Error> in
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<[Entry], Error> in
                 Result { try FileNode.list(dir) }
             }.value
             isLoading = false
@@ -45,7 +57,13 @@ final class FileNode: ObservableObject, Identifiable {
             case .success(let entries):
                 // Preserve existing nodes (and their expansion state) on refresh.
                 let existing = Dictionary((children ?? []).map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
-                children = entries.map { existing[$0.0.standardizedFileURL] ?? FileNode(url: $0.0, isDirectory: $0.1) }
+                children = entries.map { entry in
+                    if let node = existing[entry.url.standardizedFileURL], node.isDirectory == entry.isDirectory {
+                        if node.modificationDate != entry.modified { node.modificationDate = entry.modified }
+                        return node
+                    }
+                    return FileNode(url: entry.url, isDirectory: entry.isDirectory, modificationDate: entry.modified)
+                }
                 loadError = nil
             case .failure(let error):
                 children = []
@@ -61,18 +79,21 @@ final class FileNode: ObservableObject, Identifiable {
         children?.filter { $0.isExpanded }.forEach { $0.refresh() }
     }
 
-    nonisolated private static func list(_ dir: URL) throws -> [(URL, Bool)] {
-        let urls = try FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [])
-        var entries: [(URL, Bool)] = []
+    private struct Entry: Sendable {
+        var url: URL
+        var isDirectory: Bool
+        var modified: Date?
+    }
+
+    /// Lists a folder, unsorted; the view sorts with the user's `FileSortOrder`.
+    nonisolated private static func list(_ dir: URL) throws -> [Entry] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .contentModificationDateKey]
+        let urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])
+        var entries: [Entry] = []
         for url in urls where !hiddenNames.contains(url.lastPathComponent) {
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            let values = try? url.resourceValues(forKeys: Set(keys))
             let isDir = (values?.isDirectory ?? false) && !(values?.isPackage ?? false)
-            entries.append((url, isDir))
-        }
-        entries.sort { a, b in
-            if a.1 != b.1 { return a.1 }
-            return a.0.lastPathComponent.localizedStandardCompare(b.0.lastPathComponent) == .orderedAscending
+            entries.append(Entry(url: url, isDirectory: isDir, modified: values?.contentModificationDate))
         }
         return entries
     }

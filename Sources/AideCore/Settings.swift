@@ -29,6 +29,14 @@ public enum SettingsKey {
     public static let markdownCodeTheme = "markdownCodeTheme"
     /// Folder that Open / Save panels start in when no document or folder suggests one.
     public static let defaultFolder = "defaultFolder"
+    /// Sidebar file tree: `FileSortKey` raw value.
+    public static let fileTreeSortKey = "fileTreeSortKey"
+    /// Bool; when absent, the key's `defaultAscending`.
+    public static let fileTreeSortAscending = "fileTreeSortAscending"
+    /// Bool, default true.
+    public static let fileTreeFoldersFirst = "fileTreeFoldersFirst"
+    /// Bool, default false: show each entry's modification date in the tree.
+    public static let fileTreeShowDates = "fileTreeShowDates"
 }
 
 /// Token colors for fenced code in the preview.
