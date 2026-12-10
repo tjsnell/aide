@@ -164,7 +164,7 @@ struct AideCommands: Commands {
             Divider()
             Button("Print…") { printCurrent() }
                 .keyboardShortcut("p")
-                .disabled(documentTab == nil)
+                .disabled(tab?.isPrintable != true)
         }
     }
 
@@ -202,7 +202,18 @@ struct AideCommands: Commands {
 
     @MainActor
     private func printCurrent() {
-        guard let tab = documentTab else { return }
+        guard let tab, tab.isPrintable else { return }
+        switch tab.loadState {
+        case .richText(let text):
+            DocumentPrinting.printRichText(text, title: tab.title, window: focusedWorkspace?.window)
+            return
+        case .spreadsheet(let workbook):
+            let sheet = workbook.sheets[min(tab.selectedSheet, workbook.sheets.count - 1)]
+            DocumentPrinting.printSheet(sheet, title: tab.title)
+            return
+        default:
+            break
+        }
         if tab.isMarkdown {
             MarkdownExporter.print(markdown: tab.text, title: tab.title,
                                    baseURL: tab.fileURL?.deletingLastPathComponent())

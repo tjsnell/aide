@@ -63,6 +63,8 @@ struct TabHostView: View {
             BinaryFileView(url: tab.fileURL, size: size, tooLarge: tooLarge)
         case .richText(let text):
             RichTextDocumentView(text: text, url: tab.fileURL)
+        case .spreadsheet(let workbook):
+            SpreadsheetDocumentView(workbook: workbook, tab: tab)
         case .loaded:
             VStack(spacing: 0) {
                 if tab.fileMissing { missingBanner }

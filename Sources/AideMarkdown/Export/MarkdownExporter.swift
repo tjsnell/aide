@@ -55,6 +55,19 @@ public enum MarkdownExporter {
         }
     }
 
+    /// Prints an already-rendered, self-contained HTML page (shows the standard print panel).
+    /// Used for documents that aren't markdown, such as spreadsheets.
+    public static func print(html: String, title: String) {
+        Task { @MainActor in
+            do {
+                let job = try await OffscreenRenderJob.load(html: html)
+                job.print(info: defaultPrintInfo(), showPanels: true, parentWindow: NSApp.keyWindow ?? NSApp.mainWindow)
+            } catch {
+                presentError(error)
+            }
+        }
+    }
+
     // MARK: Headless API
 
     /// Writes standalone HTML for `markdown` to `url`.
@@ -66,6 +79,16 @@ public enum MarkdownExporter {
     /// Renders `markdown` with an offscreen web view and writes a paginated PDF to `url`.
     public static func writePDF(markdown: String, title: String, baseURL: URL?, to url: URL) async throws {
         let job = try await OffscreenRenderJob.load(markdown: markdown, title: title, baseURL: baseURL)
+        let info = defaultPrintInfo()
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        try await job.printToFile(info: info)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ExportError.pdfNotCreated }
+    }
+
+    /// Writes a paginated PDF of a self-contained HTML page (as `print(html:title:)` would print it).
+    public static func writePDF(html: String, to url: URL) async throws {
+        let job = try await OffscreenRenderJob.load(html: html)
         let info = defaultPrintInfo()
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
@@ -165,6 +188,19 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
         active.insert(job)
         do {
             try await job.load(html: html, baseURL: baseURL)
+        } catch {
+            job.finish()
+            throw error
+        }
+        return job
+    }
+
+    /// Loads a self-contained page (no relative resources).
+    static func load(html: String) async throws -> OffscreenRenderJob {
+        let job = OffscreenRenderJob()
+        active.insert(job)
+        do {
+            try await job.load(html: html, baseURL: nil)
         } catch {
             job.finish()
             throw error

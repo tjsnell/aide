@@ -19,6 +19,8 @@ final class EditorTab: ObservableObject, Identifiable {
         case binary(size: Int64, tooLarge: Bool)
         /// A Word document, shown read-only. Never `.loaded`, so it can't be edited, saved or overwritten.
         case richText(NSAttributedString)
+        /// An Excel workbook, shown read-only. Like `.richText`, never `.loaded`.
+        case spreadsheet(Workbook)
         case failed(String)
     }
 
@@ -36,6 +38,8 @@ final class EditorTab: ObservableObject, Identifiable {
     @Published var lineEnding: TextContent.LineEnding = .lf { didSet { updateDirty() } }
     /// True when the file was deleted/moved on disk while open.
     @Published var fileMissing = false
+    /// Index of the sheet shown for spreadsheet tabs.
+    @Published var selectedSheet = 0
 
     private(set) var encoding: String.Encoding = .utf8
     private var savedText = ""
@@ -118,6 +122,21 @@ final class EditorTab: ObservableObject, Identifiable {
     func applyRichText(_ text: NSAttributedString, modificationDate: Date?) {
         fileModificationDate = modificationDate
         loadState = .richText(text)
+    }
+
+    func applySpreadsheet(_ workbook: Workbook, modificationDate: Date?) {
+        fileModificationDate = modificationDate
+        if selectedSheet >= workbook.sheets.count { selectedSheet = 0 }
+        loadState = .spreadsheet(workbook)
+    }
+
+    /// True when the tab shows something Print can output.
+    var isPrintable: Bool {
+        switch loadState {
+        case .loaded: return content.isDocument
+        case .richText, .spreadsheet: return true
+        default: return false
+        }
     }
 
     func applyFailure(_ message: String) { loadState = .failed(message) }

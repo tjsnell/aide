@@ -11,6 +11,8 @@ import AideGit
 final class Workspace: ObservableObject {
     /// Files larger than this open as a "too large" placeholder instead of the editor.
     static let maxEditableBytes: Int64 = 50 * 1024 * 1024
+    /// Excel files are compressed; this caps the file, and `XLSXReader.Limits` caps what is shown.
+    static let maxSpreadsheetBytes: Int64 = 100 * 1024 * 1024
 
     @Published private(set) var rootURL: URL?
     @Published private(set) var rootNode: FileNode?
@@ -380,6 +382,7 @@ final class Workspace: ObservableObject {
         case text(TextContent, Date?)
         /// Immutable once built, so handing it to the main actor is safe.
         case richText(NSAttributedString, Date?)
+        case spreadsheet(Workbook, Date?)
         case binary(Int64, Bool, Date?)
         case failure(String)
     }
@@ -389,6 +392,8 @@ final class Workspace: ObservableObject {
         guard let url = tab.fileURL else { return }
         let limit = Self.maxEditableBytes
         let richFormat = tab.descriptor?.kind == .richText ? RichTextFormat(url: url) : nil
+        let isSpreadsheet = tab.descriptor?.kind == .spreadsheet
+        let spreadsheetLimit = Self.maxSpreadsheetBytes
         let result = await Task.detached(priority: .userInitiated) { () -> LoadResult in
             do {
                 let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
@@ -396,6 +401,14 @@ final class Workspace: ObservableObject {
                 let modified = attrs[.modificationDate] as? Date
                 if let richFormat {
                     return .richText(try RichTextImporter.read(url, format: richFormat), modified)
+                }
+                if isSpreadsheet {
+                    if size > spreadsheetLimit { return .binary(size, true, modified) }
+                    do {
+                        return .spreadsheet(try XLSXReader.read(Data(contentsOf: url)), modified)
+                    } catch {
+                        throw ShellError.unreadable(url, error.localizedDescription)
+                    }
                 }
                 if size > limit { return .binary(size, true, modified) }
                 let data = try Data(contentsOf: url)
@@ -408,6 +421,7 @@ final class Workspace: ObservableObject {
         switch result {
         case .text(let content, let date): tab.applyLoaded(content, modificationDate: date)
         case .richText(let text, let date): tab.applyRichText(text, modificationDate: date)
+        case .spreadsheet(let workbook, let date): tab.applySpreadsheet(workbook, modificationDate: date)
         case .binary(let size, let tooLarge, let date): tab.applyBinary(size: size, tooLarge: tooLarge, modificationDate: date)
         case .failure(let message): tab.applyFailure(message)
         }

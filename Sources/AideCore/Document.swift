@@ -10,6 +10,8 @@ public enum DocumentKind: String, Codable, Sendable, Hashable {
     case binary
     /// Word documents: shown read-only with their formatting (`RichTextFormat`).
     case richText
+    /// Excel workbooks: shown read-only as a grid per sheet (`SpreadsheetFormat`).
+    case spreadsheet
 }
 
 /// Formatted document types Aide can display, read-only, with the system's importers.
@@ -46,6 +48,8 @@ public struct DocumentDescriptor: Hashable, Codable, Sendable, Identifiable {
             self.kind = kind
         } else if RichTextFormat(url: url) != nil {
             self.kind = .richText
+        } else if SpreadsheetFormat(url: url) != nil {
+            self.kind = .spreadsheet
         } else {
             self.kind = lang == .markdown ? .markdown : .source
         }
