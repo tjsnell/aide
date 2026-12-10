@@ -19,6 +19,8 @@ struct DiffContentView: View {
     @AppStorage(SettingsKey.diffIgnoreWhitespace) private var ignoreWhitespace = false
     @AppStorage(SettingsKey.diffContextLines) private var contextLines = 3
     @AppStorage(SettingsKey.editorFontSize) private var fontSize: Double = 13
+    /// Read so the view redraws when View ▸ Zoom changes; `EditorFont` applies it.
+    @AppStorage(SettingsKey.contentZoom) private var zoom: Double = ContentZoom.actualSize
     @AppStorage(SettingsKey.tabWidth) private var tabWidth = 4
     @Environment(\.colorScheme) private var colorScheme
     @State private var copiedPatch = false

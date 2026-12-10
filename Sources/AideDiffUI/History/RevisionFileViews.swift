@@ -63,6 +63,8 @@ struct BlameView: View {
     let title: String
 
     @AppStorage(SettingsKey.editorFontSize) private var fontSize: Double = 13
+    /// Read so the view redraws when View ▸ Zoom changes; `EditorFont` applies it.
+    @AppStorage(SettingsKey.contentZoom) private var zoom: Double = ContentZoom.actualSize
     @Environment(\.colorScheme) private var colorScheme
     @State private var state: LoadState<(content: PaneContent, metrics: PaneMetrics, commits: Int)> = .idle
 
@@ -70,6 +72,7 @@ struct BlameView: View {
         var file: RevisionFile
         var dark: Bool
         var fontSize: Double
+        var zoom: Double
     }
 
     private var theme: SyntaxTheme {
@@ -98,7 +101,7 @@ struct BlameView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task(id: Key(file: file, dark: colorScheme == .dark, fontSize: fontSize)) { await load() }
+        .task(id: Key(file: file, dark: colorScheme == .dark, fontSize: fontSize, zoom: zoom)) { await load() }
     }
 
     private func load() async {

@@ -7,12 +7,13 @@ import AideCore
 struct SpreadsheetDocumentView: View {
     let workbook: Workbook
     @ObservedObject var tab: EditorTab
+    @AppStorage(SettingsKey.contentZoom) private var zoom = ContentZoom.actualSize
 
     private var sheet: Worksheet { workbook.sheets[min(tab.selectedSheet, workbook.sheets.count - 1)] }
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetWebView(html: SpreadsheetHTML.page(sheet, title: tab.title))
+            SheetWebView(html: SpreadsheetHTML.page(sheet, title: tab.title), zoom: ContentZoom.clamp(zoom))
             Divider()
             HStack(spacing: 12) {
                 if workbook.sheets.count > 1 {
@@ -48,6 +49,7 @@ struct SpreadsheetDocumentView: View {
 /// Shows generated HTML with JavaScript off and no network (the page's CSP allows nothing external).
 private struct SheetWebView: NSViewRepresentable {
     let html: String
+    let zoom: Double
 
     final class Coordinator { var html: String? }
 
@@ -63,6 +65,7 @@ private struct SheetWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
         guard context.coordinator.html != html else { return }
         context.coordinator.html = html
         webView.loadHTMLString(html, baseURL: nil)

@@ -7,10 +7,11 @@ import AideCore
 struct RichTextDocumentView: View {
     let text: NSAttributedString
     let url: URL?
+    @AppStorage(SettingsKey.contentZoom) private var zoom = ContentZoom.actualSize
 
     var body: some View {
         VStack(spacing: 0) {
-            RichTextPage(text: text)
+            RichTextPage(text: text, zoom: ContentZoom.clamp(zoom))
             Divider()
             HStack(spacing: 12) {
                 Label("Read Only", systemImage: "lock")
@@ -43,12 +44,22 @@ struct RichTextDocumentView: View {
 /// The page itself: an NSTextView that can't be edited.
 private struct RichTextPage: NSViewRepresentable {
     let text: NSAttributedString
+    let zoom: Double
+
+    /// The zoom last applied, so a pinch isn't undone by unrelated SwiftUI updates.
+    final class Coordinator {
+        var appliedZoom: Double?
+        var boundsObserver: NSObjectProtocol?
+        deinit { boundsObserver.map(NotificationCenter.default.removeObserver) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
         scrollView.hasVerticalScroller = true
         scrollView.allowsMagnification = true
-        scrollView.minMagnification = 0.5
+        scrollView.minMagnification = ContentZoom.steps.first!
         scrollView.maxMagnification = 4
         scrollView.backgroundColor = .windowBackgroundColor
         let textView = PageTextView(frame: scrollView.contentView.bounds)
@@ -66,10 +77,24 @@ private struct RichTextPage: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         scrollView.documentView = textView
         textView.textStorage?.setAttributedString(text)
+        // Zooming shrinks the visible width in page coordinates; re-wrap the page to it instead of running off the edge.
+        let clip = scrollView.contentView
+        clip.postsBoundsChangedNotifications = true
+        context.coordinator.boundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak textView, weak clip] _ in
+            MainActor.assumeIsolated {
+                guard let textView, let clip, abs(textView.frame.width - clip.bounds.width) > 0.5 else { return }
+                textView.setFrameSize(NSSize(width: clip.bounds.width, height: textView.frame.height))
+            }
+        }
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        if context.coordinator.appliedZoom != zoom {
+            context.coordinator.appliedZoom = zoom
+            scrollView.magnification = zoom
+        }
         guard let textView = scrollView.documentView as? NSTextView,
               let storage = textView.textStorage, !storage.isEqual(to: text) else { return }
         storage.setAttributedString(text)

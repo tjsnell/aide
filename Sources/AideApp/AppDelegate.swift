@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let openURLNotification = Notification.Name("AideOpenURL")
 
     private var observers: [NSObjectProtocol] = []
+    private var zoomKeyMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Ensure a Dock icon and menu bar even when launched as a bare executable (`swift run`).
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
         AppSettings.applyAppearance()
+        zoomKeyMonitor = Zoom.installEqualsShortcut()
 
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in

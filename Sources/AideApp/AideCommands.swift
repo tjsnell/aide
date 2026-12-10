@@ -14,6 +14,7 @@ struct AideCommands: Commands {
     @AppStorage(SettingsKey.showLineNumbers) private var showLineNumbers = true
     @AppStorage(SettingsKey.wrapLines) private var wrapLines = false
     @AppStorage(SettingsKey.welcomeShowsRecents) private var welcomeShowsRecents = true
+    @AppStorage(SettingsKey.contentZoom) private var zoom = ContentZoom.actualSize
 
     /// Focused workspace, falling back to the frontmost window's (e.g. while a panel is key).
     @MainActor private var workspace: Workspace? { focusedWorkspace ?? WorkspaceRegistry.shared.frontmost }
@@ -87,12 +88,22 @@ struct AideCommands: Commands {
             Toggle("Wrap Lines", isOn: $wrapLines)
                 .keyboardShortcut("z", modifiers: [.command, .option])
             Divider()
-            Button("Increase Font Size") { fontSize = min(fontSize + 1, AppSettings.maxFontSize) }
+            Button("Zoom In") { Zoom.zoomIn() }
                 .keyboardShortcut("+")
-            Button("Decrease Font Size") { fontSize = max(fontSize - 1, AppSettings.minFontSize) }
+                .disabled(ContentZoom.zoomedIn(from: zoom) == nil)
+            Button("Zoom Out") { Zoom.zoomOut() }
                 .keyboardShortcut("-")
-            Button("Actual Size") { fontSize = AppSettings.defaultFontSize }
-                .keyboardShortcut("0")
+                .disabled(ContentZoom.zoomedOut(from: zoom) == nil)
+            Button(zoom == ContentZoom.actualSize ? "Actual Size" : "Actual Size (now \(ContentZoom.percent(zoom)))") {
+                Zoom.actualSize()
+            }
+            .keyboardShortcut("0")
+            .disabled(zoom == ContentZoom.actualSize)
+            Menu("Editor Font Size") {
+                Button("Bigger") { fontSize = min(fontSize + 1, AppSettings.maxFontSize) }
+                Button("Smaller") { fontSize = max(fontSize - 1, AppSettings.minFontSize) }
+                Button("Default (\(Int(AppSettings.defaultFontSize)) pt)") { fontSize = AppSettings.defaultFontSize }
+            }
             Divider()
             Button("Show Next Tab") { focusedWorkspace?.selectNextTab(1) }
                 .keyboardShortcut("]", modifiers: [.command, .shift])

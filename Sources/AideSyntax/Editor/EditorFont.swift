@@ -9,11 +9,12 @@ public enum EditorFont {
     /// Default tab width when no setting is stored.
     public static let defaultTabWidth = 4
 
-    /// The editor font. `size` overrides the stored setting. Uses the font named by
-    /// `SettingsKey.editorFontName` if installed, else the system monospaced font.
+    /// The editor font, scaled by the View ▸ Zoom level (`ContentZoom`). `size` overrides the stored
+    /// size setting. Uses the font named by `SettingsKey.editorFontName` if installed, else the system monospaced font.
     public static func font(size: CGFloat? = nil) -> NSFont {
         let defaults = UserDefaults.standard
-        let s = size ?? CGFloat(defaults.double(forKey: SettingsKey.editorFontSize).nonZero ?? Double(defaultSize))
+        let base = size ?? CGFloat(defaults.double(forKey: SettingsKey.editorFontSize).nonZero ?? Double(defaultSize))
+        let s = (base * CGFloat(ContentZoom.current(in: defaults))).rounded()
         if let name = defaults.string(forKey: SettingsKey.editorFontName), !name.isEmpty,
            name != "SF Mono", let f = NSFont(name: name, size: s) {
             return f

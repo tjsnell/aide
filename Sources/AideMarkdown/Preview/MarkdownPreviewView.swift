@@ -157,11 +157,15 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
         // Avoid a white flash in dark mode before the page paints.
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsMagnification = true
+        webView.pageZoom = ContentZoom.current()
         self.webView = webView
         return webView
     }
 
     private func extensionsMayHaveChanged() {
+        // View ▸ Zoom: the page reflows at the new size, no reload needed.
+        let zoom = ContentZoom.current()
+        if let webView, webView.pageZoom != zoom { webView.pageZoom = zoom }
         let current = RenderSettings.current()
         guard current != renderedSettings else { return }
         renderedSettings = current
