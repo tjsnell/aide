@@ -1,10 +1,12 @@
 import SwiftUI
 import AppKit
+import AideCore
 
 /// Shown when a window has no open tab.
 struct WelcomeView: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject private var recents = RecentItems.shared
+    @AppStorage(SettingsKey.welcomeShowsRecents) private var showsRecents = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -35,17 +37,34 @@ struct WelcomeView: View {
                 Text("Drop files or folders here to open them.")
                     .font(.callout)
                     .foregroundStyle(.tertiary)
+                if !showsRecents && !recents.urls.isEmpty {
+                    Button("Show Recent") { withAnimation { showsRecents = true } }
+                        .buttonStyle(.link)
+                        .font(.callout)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if !recents.urls.isEmpty {
+            if showsRecents && !recents.urls.isEmpty {
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Recent")
-                        .font(.headline)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 16)
-                        .padding(.bottom, 6)
+                    HStack {
+                        Text("Recent")
+                            .font(.headline)
+                        Spacer()
+                        Button {
+                            withAnimation { showsRecents = false }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Hide Recent")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 16)
+                    .padding(.bottom, 6)
                     List(recents.urls, id: \.self) { url in
                         RecentRow(url: url) { workspace.open([url]) }
                     }

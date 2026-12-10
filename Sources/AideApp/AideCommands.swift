@@ -13,6 +13,7 @@ struct AideCommands: Commands {
     @AppStorage(SettingsKey.editorFontSize) private var fontSize = AppSettings.defaultFontSize
     @AppStorage(SettingsKey.showLineNumbers) private var showLineNumbers = true
     @AppStorage(SettingsKey.wrapLines) private var wrapLines = false
+    @AppStorage(SettingsKey.welcomeShowsRecents) private var welcomeShowsRecents = true
 
     /// Focused workspace, falling back to the frontmost window's (e.g. while a panel is key).
     @MainActor private var workspace: Workspace? { focusedWorkspace ?? WorkspaceRegistry.shared.frontmost }
@@ -103,6 +104,7 @@ struct AideCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(focusedWorkspace?.rootURL == nil)
             Menu("Sort Files") { FileTreeSortMenuItems() }
+            Toggle("Show Recent on Welcome Screen", isOn: $welcomeShowsRecents)
             Divider()
         }
 

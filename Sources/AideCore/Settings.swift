@@ -37,6 +37,8 @@ public enum SettingsKey {
     public static let fileTreeFoldersFirst = "fileTreeFoldersFirst"
     /// Bool, default false: show each entry's modification date in the tree.
     public static let fileTreeShowDates = "fileTreeShowDates"
+    /// Bool, default true: the Recent list on the welcome screen.
+    public static let welcomeShowsRecents = "welcomeShowsRecents"
 }
 
 /// Token colors for fenced code in the preview.
