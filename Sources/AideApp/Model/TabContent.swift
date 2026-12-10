@@ -32,6 +32,7 @@ enum TabContent: Hashable {
             switch d.kind {
             case .markdown: return "doc.richtext"
             case .binary: return "doc"
+            case .richText: return "doc.text.image"
             case .source: return d.language == .plainText ? "doc.text" : "chevron.left.forwardslash.chevron.right"
             }
         case .fileHistory: return "clock.arrow.circlepath"

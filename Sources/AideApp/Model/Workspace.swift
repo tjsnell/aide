@@ -376,8 +376,10 @@ final class Workspace: ObservableObject {
 
     // MARK: Loading
 
-    private enum LoadResult: Sendable {
+    private enum LoadResult: @unchecked Sendable {
         case text(TextContent, Date?)
+        /// Immutable once built, so handing it to the main actor is safe.
+        case richText(NSAttributedString, Date?)
         case binary(Int64, Bool, Date?)
         case failure(String)
     }
@@ -386,11 +388,15 @@ final class Workspace: ObservableObject {
     func load(_ tab: EditorTab) async {
         guard let url = tab.fileURL else { return }
         let limit = Self.maxEditableBytes
+        let richFormat = tab.descriptor?.kind == .richText ? RichTextFormat(url: url) : nil
         let result = await Task.detached(priority: .userInitiated) { () -> LoadResult in
             do {
                 let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
                 let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
                 let modified = attrs[.modificationDate] as? Date
+                if let richFormat {
+                    return .richText(try RichTextImporter.read(url, format: richFormat), modified)
+                }
                 if size > limit { return .binary(size, true, modified) }
                 let data = try Data(contentsOf: url)
                 if let content = TextContent.decode(data) { return .text(content, modified) }
@@ -401,6 +407,7 @@ final class Workspace: ObservableObject {
         }.value
         switch result {
         case .text(let content, let date): tab.applyLoaded(content, modificationDate: date)
+        case .richText(let text, let date): tab.applyRichText(text, modificationDate: date)
         case .binary(let size, let tooLarge, let date): tab.applyBinary(size: size, tooLarge: tooLarge, modificationDate: date)
         case .failure(let message): tab.applyFailure(message)
         }

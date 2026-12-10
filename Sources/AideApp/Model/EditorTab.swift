@@ -17,6 +17,8 @@ final class EditorTab: ObservableObject, Identifiable {
         case loaded
         /// Not decodable as text (or too large to edit). `size` in bytes.
         case binary(size: Int64, tooLarge: Bool)
+        /// A Word document, shown read-only. Never `.loaded`, so it can't be edited, saved or overwritten.
+        case richText(NSAttributedString)
         case failed(String)
     }
 
@@ -111,6 +113,11 @@ final class EditorTab: ObservableObject, Identifiable {
     func applyBinary(size: Int64, tooLarge: Bool, modificationDate: Date?) {
         fileModificationDate = modificationDate
         loadState = .binary(size: size, tooLarge: tooLarge)
+    }
+
+    func applyRichText(_ text: NSAttributedString, modificationDate: Date?) {
+        fileModificationDate = modificationDate
+        loadState = .richText(text)
     }
 
     func applyFailure(_ message: String) { loadState = .failed(message) }

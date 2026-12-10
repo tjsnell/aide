@@ -61,6 +61,8 @@ struct TabHostView: View {
             }
         case .binary(let size, let tooLarge):
             BinaryFileView(url: tab.fileURL, size: size, tooLarge: tooLarge)
+        case .richText(let text):
+            RichTextDocumentView(text: text, url: tab.fileURL)
         case .loaded:
             VStack(spacing: 0) {
                 if tab.fileMissing { missingBanner }

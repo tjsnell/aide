@@ -8,6 +8,27 @@ public enum DocumentKind: String, Codable, Sendable, Hashable {
     case source
     /// Binary or unreadable content: not displayed as text.
     case binary
+    /// Word documents: shown read-only with their formatting (`RichTextFormat`).
+    case richText
+}
+
+/// Formatted document types Aide can display, read-only, with the system's importers.
+public enum RichTextFormat: String, CaseIterable, Sendable {
+    /// Word 97–2004 (.doc).
+    case doc
+    /// Word 2007 and later, Office Open XML (.docx).
+    case docx
+
+    public init?(url: URL) {
+        self.init(rawValue: url.pathExtension.lowercased())
+    }
+
+    public var title: String {
+        switch self {
+        case .doc: return "Word 97–2004 Document"
+        case .docx: return "Word Document"
+        }
+    }
 }
 
 /// Identity + classification of a file opened in Aide. Value object.
@@ -21,7 +42,13 @@ public struct DocumentDescriptor: Hashable, Codable, Sendable, Identifiable {
         self.url = url.standardizedFileURL
         let lang = language ?? Language.detect(url: url)
         self.language = lang
-        self.kind = kind ?? (lang == .markdown ? .markdown : .source)
+        if let kind {
+            self.kind = kind
+        } else if RichTextFormat(url: url) != nil {
+            self.kind = .richText
+        } else {
+            self.kind = lang == .markdown ? .markdown : .source
+        }
     }
 
     public var displayName: String { url.lastPathComponent }
