@@ -27,6 +27,7 @@ struct QuickPickerOverlay: View {
     @FocusState private var fieldFocused: Bool
 
     static let maxRows = 60
+    static let rowHeight: CGFloat = 42
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -86,7 +87,6 @@ struct QuickPickerOverlay: View {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         rowView(row, selected: index == selection)
-                            .id(index)
                             .contentShape(Rectangle())
                             .onTapGesture { run(row) }
                             .onHover { if $0 { selection = index } }
@@ -94,9 +94,10 @@ struct QuickPickerOverlay: View {
                 }
                 .padding(6)
             }
-            .frame(maxHeight: 380)
-            .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: selection) { _, value in proxy.scrollTo(value) }
+            .frame(height: min(CGFloat(rows.count) * Self.rowHeight + 12, 380))
+            .onChange(of: selection) { _, value in
+                if rows.indices.contains(value) { proxy.scrollTo(rows[value].id) }
+            }
         }
     }
 
@@ -128,7 +129,7 @@ struct QuickPickerOverlay: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .frame(height: Self.rowHeight)
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.22) : .clear))
     }
 
@@ -202,7 +203,8 @@ struct QuickPickerOverlay: View {
         let ws = workspace
         return QuickPickerRow(id: "f" + file.relativePath,
                               title: Self.highlight(file.name, namePositions),
-                              detail: folder.isEmpty ? nil : Self.highlight(folder, folderPositions),
+                              detail: folder.isEmpty ? AttributedString(root.lastPathComponent)
+                                                     : Self.highlight(folder, folderPositions),
                               trailing: "", icon: NSWorkspace.shared.icon(for: type), isChecked: false,
                               run: { ws.openFile(url) })
     }

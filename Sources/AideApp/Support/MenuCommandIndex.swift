@@ -29,10 +29,12 @@ enum MenuCommandIndex {
         guard let main = NSApp.mainMenu else { return [] }
         main.update()
         var commands: [MenuCommand] = []
-        for (index, top) in main.items.enumerated() {
+        // The application menu (About, Hide, Quit) goes last: it is rarely what you want.
+        let tops = Array(main.items.dropFirst()) + Array(main.items.prefix(1))
+        for top in tops {
             guard let menu = top.submenu, !top.isHidden else { continue }
             // The application menu's title in the menu bar is the app name.
-            let name = index == 0 ? (ProcessInfo.processInfo.processName) : top.title
+            let name = top === main.items.first ? ProcessInfo.processInfo.processName : top.title
             walk(menu, path: [name], into: &commands)
         }
         return commands

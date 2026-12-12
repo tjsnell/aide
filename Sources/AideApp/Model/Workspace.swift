@@ -576,8 +576,13 @@ final class Workspace: ObservableObject {
 
     // MARK: Watching for changes
 
-    private static func resolved(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+    /// The path as FSEvents reports it. `realpath`, not `resolvingSymlinksInPath`, which turns
+    /// `/private/tmp` into `/tmp` while FSEvents keeps `/private`.
+    static func resolved(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        guard let real = realpath(path, nil) else { return path }
+        defer { free(real) }
+        return String(cString: real)
     }
 
     /// The repository's .git folder, when it is a folder (not a worktree's .git file).
