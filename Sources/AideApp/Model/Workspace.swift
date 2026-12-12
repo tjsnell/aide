@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 import AideCore
 import AideGit
@@ -34,7 +35,22 @@ final class Workspace: ObservableObject {
     private var repositoryCache: [URL: GitRepository] = [:]
     private var untitledCounter = 0
     private var isCheckingExternalChanges = false
+    /// Changes arrived during a check; check again when it finishes.
+    private var recheckRequested = false
     private var observers: [NSObjectProtocol] = []
+    private var cancellables: Set<AnyCancellable> = []
+    /// Watches the open folder (and its repository's .git) for changes by any app.
+    private var folderWatcher: FolderWatcher?
+    /// Watches the folders of open files that are outside the open folder.
+    private var tabFolderWatcher: FolderWatcher?
+    private var tabFolderPaths: [String] = []
+    private var gitStatusGeneration = 0
+    /// Files offered by Go to File; rebuilt when the folder changes.
+    @Published private(set) var quickOpenFiles: [QuickOpenFile] = []
+    private var quickOpenFilesStale = true
+    private var quickOpenTask: Task<Void, Never>?
+    /// The Go to File or command palette overlay shown in this window.
+    @Published var activePicker: PickerKind?
 
     init() {
         let center = NotificationCenter.default
@@ -46,6 +62,9 @@ final class Workspace: ObservableObject {
                 self.refreshGitStatus()
             }
         })
+        $tabs.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.updateTabFolderWatcher() }
+        }.store(in: &cancellables)
     }
 
     deinit {
@@ -475,6 +494,7 @@ final class Workspace: ObservableObject {
             dirtyStateChanged()
             refreshGitStatus()
             if let root = rootURL, url.path.hasPrefix(root.path) { rootNode?.refresh() }
+            updateTabFolderWatcher()
             return true
         } catch {
             Alerts.show(error, for: window)
@@ -496,10 +516,21 @@ final class Workspace: ObservableObject {
     // MARK: External changes
 
     /// Reloads documents changed on disk. Clean tabs reload silently; dirty tabs prompt.
-    func checkExternalChanges(only single: EditorTab? = nil) async {
-        guard !isCheckingExternalChanges else { return }
+    /// - Parameter promptIfDirty: false while Aide is in the background: tabs with unsaved
+    ///   edits are left for the check made when Aide becomes active again.
+    func checkExternalChanges(only single: EditorTab? = nil, promptIfDirty: Bool = true) async {
+        guard !isCheckingExternalChanges else {
+            recheckRequested = true
+            return
+        }
         isCheckingExternalChanges = true
-        defer { isCheckingExternalChanges = false }
+        defer {
+            isCheckingExternalChanges = false
+            if recheckRequested {
+                recheckRequested = false
+                Task { await checkExternalChanges(promptIfDirty: NSApp.isActive) }
+            }
+        }
         for tab in single.map({ [$0] }) ?? tabs {
             guard let url = tab.fileURL, tab.loadState != .loading else { continue }
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
@@ -511,7 +542,7 @@ final class Workspace: ObservableObject {
             guard let modified, let known = tab.fileModificationDate, modified != known else { continue }
             if !tab.isDirty {
                 await load(tab)
-            } else {
+            } else if promptIfDirty {
                 let reload = await Alerts.confirm(
                     "“\(tab.title)” was changed by another application.",
                     info: "Do you want to reload it from disk and lose your unsaved changes, or keep the version in Aide?",
@@ -530,11 +561,127 @@ final class Workspace: ObservableObject {
         rootNode = node
         RecentItems.shared.add(url)
         updateWindowDocumentState()
+        quickOpenFilesStale = true
+        quickOpenFiles = []
+        startFolderWatcher()
         Task {
             let repo = await repository(containing: url)
             guard rootURL == url else { return }
             repository = repo
             refreshGitStatus()
+            startFolderWatcher()
+            updateTabFolderWatcher()
+        }
+    }
+
+    // MARK: Watching for changes
+
+    private static func resolved(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    /// The repository's .git folder, when it is a folder (not a worktree's .git file).
+    private var gitDirectory: URL? {
+        guard let repo = repository else { return nil }
+        let dir = repo.rootURL.appendingPathComponent(".git")
+        return dir.isExistingDirectory ? dir : nil
+    }
+
+    private func startFolderWatcher() {
+        folderWatcher = nil
+        guard let root = rootURL else { return }
+        var paths = [Self.resolved(root)]
+        if let git = gitDirectory, !isInside(git, root) { paths.append(Self.resolved(git)) }
+        folderWatcher = FolderWatcher(paths: paths, fileLevel: true) { [weak self] events in
+            MainActor.assumeIsolated { self?.folderChanged(events) }
+        }
+    }
+
+    private func folderChanged(_ events: FolderWatcher.Events) {
+        guard let root = rootURL, let rootNode else { return }
+        let watchedRoot = Self.resolved(root)
+        let batch = FileChangeBatch(paths: events.paths, root: watchedRoot,
+                                    gitDirectory: gitDirectory.map(Self.resolved),
+                                    ignoredNames: FileNode.hiddenNames, rescan: events.rescan)
+        guard !batch.isEmpty else { return }
+        if batch.needsFullRescan {
+            rootNode.refresh()
+        } else {
+            for directory in batch.directories {
+                if directory == watchedRoot {
+                    rootNode.reloadListing()
+                } else if directory.hasPrefix(watchedRoot + "/") {
+                    let components = directory.dropFirst(watchedRoot.count + 1).split(separator: "/").map(String.init)
+                    rootNode.descendant(components)?.reloadListing()
+                }
+            }
+        }
+        if batch.refreshesGitStatus { refreshGitStatus() }
+        if batch.needsFullRescan || !batch.changedPaths.isEmpty {
+            quickOpenFilesStale = true
+            Task { await checkExternalChanges(promptIfDirty: NSApp.isActive) }
+        }
+    }
+
+    /// Open files outside the folder are watched through their own folders.
+    private func updateTabFolderWatcher() {
+        let root = rootURL
+        let folders = Set(tabs.compactMap { tab -> String? in
+            guard let url = tab.fileURL, !tab.isUntitled else { return nil }
+            if let root, isInside(url, root) { return nil }
+            return Self.resolved(url.deletingLastPathComponent())
+        }).sorted()
+        guard folders != tabFolderPaths else { return }
+        tabFolderPaths = folders
+        tabFolderWatcher = FolderWatcher(paths: folders, fileLevel: false) { [weak self] events in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let changed = Set(events.paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+                guard events.rescan || !changed.isDisjoint(with: self.tabFolderPaths) else { return }
+                Task { await self.checkExternalChanges(promptIfDirty: NSApp.isActive) }
+            }
+        }
+    }
+
+    // MARK: Go to File and command palette
+
+    /// Commands captured when the palette opened (before it took focus, so Copy, Find and
+    /// other commands are enabled for what you were working in).
+    private(set) var paletteCommands: [MenuCommand] = []
+    private weak var responderBeforePicker: NSResponder?
+
+    /// Shows Go to File or the command palette; the same command again closes it.
+    func togglePicker(_ kind: PickerKind) {
+        if activePicker == kind { closePicker(); return }
+        if activePicker == nil { responderBeforePicker = window?.firstResponder }
+        switch kind {
+        case .files: refreshQuickOpenFiles()
+        case .commands: paletteCommands = MenuCommandIndex.collect()
+        }
+        activePicker = kind
+    }
+
+    /// Closes the picker and gives focus back to what had it.
+    func closePicker() {
+        guard activePicker != nil else { return }
+        activePicker = nil
+        if let responder = responderBeforePicker, let window {
+            window.makeFirstResponder(responder)
+        }
+        responderBeforePicker = nil
+    }
+
+
+    /// Starts listing the folder's files for Go to File if the list is out of date.
+    func refreshQuickOpenFiles() {
+        guard let root = rootURL, quickOpenFilesStale else { return }
+        quickOpenFilesStale = false
+        quickOpenTask?.cancel()
+        let repo = repository
+        quickOpenTask = Task {
+            let files = await QuickOpenIndex.files(in: root, repository: repo)
+            guard !Task.isCancelled, rootURL == root else { return }
+            quickOpenFiles = files
         }
     }
 
@@ -546,9 +693,13 @@ final class Workspace: ObservableObject {
     /// Re-reads `git status` and the current branch in the background.
     func refreshGitStatus() {
         guard let repo = repository else { return }
+        gitStatusGeneration += 1
+        let generation = gitStatusGeneration
         Task {
             let statuses = (try? await repo.status()) ?? []
             let branch = try? await repo.currentBranch()
+            // A newer refresh started meanwhile; let it report.
+            guard generation == gitStatusGeneration else { return }
             let index = GitStatusIndex(statuses: statuses)
             if index != gitStatus { gitStatus = index }
             if branch != branchName { branchName = branch }

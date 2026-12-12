@@ -40,6 +40,12 @@ struct WorkspaceWindow: View {
             return true
         } isTargeted: { isDropTargeted = $0 }
         .overlay {
+            if let kind = workspace.activePicker {
+                QuickPickerOverlay(workspace: workspace, kind: kind)
+                    .id(kind)
+            }
+        }
+        .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(Color.accentColor, lineWidth: 3)

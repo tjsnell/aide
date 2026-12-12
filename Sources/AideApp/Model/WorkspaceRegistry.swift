@@ -7,6 +7,14 @@ enum WindowID {
 }
 
 /// A request that can be delivered to a workspace window, possibly one not yet created.
+/// The type-to-find overlays.
+enum PickerKind: Equatable {
+    /// Go to File (⌘T).
+    case files
+    /// Command palette (⇧⌘P).
+    case commands
+}
+
 enum WorkspaceAction {
     case open([URL])
     case newDocument

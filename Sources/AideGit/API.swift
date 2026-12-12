@@ -203,6 +203,17 @@ public final class GitRepository: GitRepositoryService, @unchecked Sendable {
 
     // MARK: - Status & changes
 
+    /// Files in the working tree that git tracks or would track: committed, staged and
+    /// untracked-but-not-ignored, repo-relative. Tracked files deleted from disk are left out.
+    public func listFiles() async throws -> [String] {
+        let o = try await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"])
+        let root = rootURL
+        return o.stdout.split(separator: 0).compactMap { bytes in
+            let path = String(decoding: bytes, as: UTF8.self)
+            return FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) ? path : nil
+        }
+    }
+
     /// Working tree status (porcelain v2), including untracked files (individually, not
     /// collapsed into directories) and staged renames.
     public func status() async throws -> [FileStatus] {

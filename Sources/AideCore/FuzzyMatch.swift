@@ -143,6 +143,13 @@ public enum QuickOpenRanker {
         public var namePositions: [Int]
         /// Offsets into `file.relativePath` (when the match needed the folders).
         public var pathPositions: [Int]
+
+        public init(file: QuickOpenFile, score: Int, namePositions: [Int], pathPositions: [Int]) {
+            self.file = file
+            self.score = score
+            self.namePositions = namePositions
+            self.pathPositions = pathPositions
+        }
     }
 
     /// Bonus for a query found entirely in the file name.

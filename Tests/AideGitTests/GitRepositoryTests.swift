@@ -256,6 +256,18 @@ final class GitRepositoryTests: XCTestCase {
         XCTAssertEqual(st.count, 5, "\(st)")
     }
 
+    func testListFiles() async throws {
+        try write("keep.txt", "k\n")
+        try write("gone.txt", "g\n")
+        try write(".gitignore", "build/\n")
+        _ = try commitAll("base")
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("gone.txt"))
+        try write("new dir/ü.txt", "u\n")
+        try write("build/out.o", "o\n")
+        let files = try await repo().listFiles().sorted()
+        XCTAssertEqual(files, [".gitignore", "keep.txt", "new dir/ü.txt"])
+    }
+
     func testChangedFiles() async throws {
         try write("keep.txt", "k\n")
         try write("mod.txt", "a\nb\nc\n")

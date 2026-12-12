@@ -49,6 +49,9 @@ struct AideCommands: Commands {
                 Button("Clear Menu") { recents.clear() }
                     .disabled(recents.urls.isEmpty)
             }
+            Button("Go to File…") { focusedWorkspace?.togglePicker(.files) }
+                .keyboardShortcut("t")
+                .disabled(focusedWorkspace?.rootURL == nil)
         }
 
         CommandGroup(replacing: .saveItem) {
@@ -75,6 +78,10 @@ struct AideCommands: Commands {
         // ⌘1/⌘2/⌘3 set the selected tab's `previewMode`, which is bound to MarkdownEditorView's `mode`.
         // INTEGRATION (alternative): `@FocusedValue(\.markdownCommands) var md` then `md?.mode = .split`.
         CommandGroup(before: .sidebar) {
+            Button("Command Palette…") { focusedWorkspace?.togglePicker(.commands) }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(focusedWorkspace == nil)
+            Divider()
             Picker("Markdown Mode", selection: previewModeBinding) {
                 Text("Editor").tag(PreviewMode.editor).keyboardShortcut("1")
                 Text("Split").tag(PreviewMode.split).keyboardShortcut("2")

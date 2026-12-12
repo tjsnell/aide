@@ -27,6 +27,8 @@ final class FileNode: ObservableObject, Identifiable {
     @Published private(set) var modificationDate: Date?
 
     private var isLoading = false
+    /// A listing was requested while one was running; list again when it finishes.
+    private var needsReload = false
 
     init(url: URL, isDirectory: Bool, modificationDate: Date? = nil) {
         self.url = url.standardizedFileURL
@@ -45,7 +47,8 @@ final class FileNode: ObservableObject, Identifiable {
 
     /// Lists the directory off the main thread.
     func loadChildren() {
-        guard isDirectory, !isLoading else { return }
+        guard isDirectory else { return }
+        if isLoading { needsReload = true; return }
         isLoading = true
         let dir = url
         Task {
@@ -69,7 +72,28 @@ final class FileNode: ObservableObject, Identifiable {
                 children = []
                 loadError = error.localizedDescription
             }
+            if needsReload {
+                needsReload = false
+                loadChildren()
+            }
         }
+    }
+
+    /// Re-lists this folder only, if it has been listed before (the watcher calls this for
+    /// each folder whose contents changed).
+    func reloadListing() {
+        guard isDirectory, children != nil else { return }
+        loadChildren()
+    }
+
+    /// The listed node at `components` below this one, if every folder on the way is listed.
+    func descendant(_ components: [String]) -> FileNode? {
+        var node = self
+        for name in components {
+            guard let next = node.children?.first(where: { $0.name == name }) else { return nil }
+            node = next
+        }
+        return node
     }
 
     /// Re-lists this node and every expanded descendant.
