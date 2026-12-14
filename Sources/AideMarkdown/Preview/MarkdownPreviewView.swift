@@ -152,6 +152,7 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
         contentController.add(WeakScriptMessageHandler(self), name: "aideTopLine")
         contentController.add(WeakScriptMessageHandler(self), name: "aideCopy")
         config.userContentController = contentController
+        BundledResourceSchemeHandler.install(in: config)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         // Avoid a white flash in dark mode before the page paints.

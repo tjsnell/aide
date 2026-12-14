@@ -24,17 +24,22 @@ public struct MarkdownDocumentOptions: Hashable, Sendable {
     public var extraCSS: String
     /// Syntax extensions to apply; nil uses the user's preferences.
     public var extensions: Set<MarkdownExtension>?
+    /// Load Mermaid from the app bundle (pages shown in Aide's web views). False for exported
+    /// HTML, which is opened elsewhere and loads it from the CDN.
+    public var bundledResources: Bool
 
     public init(colorScheme: ColorScheme = .automatic, includeScripts: Bool = true,
-                showFrontMatter: Bool = true, extraCSS: String = "", extensions: Set<MarkdownExtension>? = nil) {
+                showFrontMatter: Bool = true, extraCSS: String = "", extensions: Set<MarkdownExtension>? = nil,
+                bundledResources: Bool = true) {
         self.colorScheme = colorScheme; self.includeScripts = includeScripts
         self.showFrontMatter = showFrontMatter; self.extraCSS = extraCSS; self.extensions = extensions
+        self.bundledResources = bundledResources
     }
 
     /// Interactive in-app preview (default).
     public static let preview = MarkdownDocumentOptions()
     /// Standalone HTML export: automatic colors, no scripts.
-    public static let export = MarkdownDocumentOptions(includeScripts: false)
+    public static let export = MarkdownDocumentOptions(includeScripts: false, bundledResources: false)
     /// Printing / PDF: light colors, no scripts.
     public static let print = MarkdownDocumentOptions(colorScheme: .light, includeScripts: false)
 }
@@ -145,13 +150,13 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
         let extensions = options.extensions ?? MarkdownExtension.enabled()
         let fragment = renderFragment(markdown, showFrontMatter: options.showFrontMatter, extensions: extensions)
         return Self.page(body: fragment, title: title, baseURL: baseURL, options: options,
-                         math: extensions.contains(.math), codeTheme: CodeBlockTheme.current(),
+                         math: extensions.contains(.math), diagrams: extensions.contains(.mermaid), codeTheme: CodeBlockTheme.current(),
                          customCSS: MarkdownStyles.selectedCustomCSS())
     }
 
     /// Wraps an already-rendered fragment into a full page.
     static func page(body: String, title: String, baseURL: URL?, options: MarkdownDocumentOptions,
-                     math: Bool = false, codeTheme: CodeBlockTheme = .automatic, customCSS: String = "") -> String {
+                     math: Bool = false, diagrams: Bool = false, codeTheme: CodeBlockTheme = .automatic, customCSS: String = "") -> String {
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var head = "<meta charset=\"utf-8\">\n"
         head += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
@@ -182,6 +187,16 @@ public final class MarkdownRenderer: MarkdownRendering, @unchecked Sendable {
         // The interactive preview may gain formulas as the user types; exports only need it if present.
         if math && (options.includeScripts || body.contains("class=\"math ")) {
             html += "<script nonce=\"\(nonce)\">\n\(mathScript(nonce: nonce))\n</script>\n"
+        }
+        // Diagrams: always in the interactive preview (a block may be typed later), otherwise only if present.
+        if diagrams && (options.includeScripts || body.contains("class=\"mermaid-block\"")) {
+            let theme: String
+            switch options.colorScheme {
+            case .automatic: theme = "auto"
+            case .light: theme = "light"
+            case .dark: theme = "dark"
+            }
+            html += "<script nonce=\"\(nonce)\">\n\(DiagramScript.script(nonce: nonce, bundled: options.bundledResources, theme: theme))\n</script>\n"
         }
         html += "</body>\n</html>\n"
         return html

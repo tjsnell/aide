@@ -80,7 +80,7 @@ public enum MarkdownExtension: String, CaseIterable, Codable, Sendable {
     // Inline formatting
     case intraWordEmphasis, strikethrough, underline, quote, highlight, superscript, autolink, footnotes
     // Rendering
-    case codeHighlighting, math, mathDollar, taskLists, frontMatter, newlineBreaks
+    case codeHighlighting, math, mathDollar, mermaid, taskLists, frontMatter, newlineBreaks
 
     public enum Group: String, CaseIterable, Sendable { case document, block, inline, rendering }
 
@@ -88,7 +88,7 @@ public enum MarkdownExtension: String, CaseIterable, Codable, Sendable {
         switch self {
         case .smartypants: return .document
         case .tables, .fencedCode: return .block
-        case .codeHighlighting, .math, .mathDollar, .taskLists, .frontMatter, .newlineBreaks: return .rendering
+        case .codeHighlighting, .math, .mathDollar, .mermaid, .taskLists, .frontMatter, .newlineBreaks: return .rendering
         default: return .inline
         }
     }
@@ -109,6 +109,7 @@ public enum MarkdownExtension: String, CaseIterable, Codable, Sendable {
         case .codeHighlighting: return "Syntax highlighting in code blocks"
         case .math: return "TeX-like math syntax"
         case .mathDollar: return "Use dollar sign ($) as inline delimiter"
+        case .mermaid: return "Mermaid diagrams"
         case .taskLists: return "Task list syntax"
         case .frontMatter: return "Detect Jekyll front-matter"
         case .newlineBreaks: return "Translate newlines to <br> tags"
@@ -132,6 +133,7 @@ public enum MarkdownExtension: String, CaseIterable, Codable, Sendable {
         case .codeHighlighting: return "Color fenced code by language"
         case .math: return "$$…$$ and \\[…\\] display math, \\(…\\) inline math, typeset with KaTeX"
         case .mathDollar: return "Also treat $…$ as inline math"
+        case .mermaid: return "```mermaid code blocks are drawn as flowcharts, sequence diagrams and other charts"
         case .taskLists: return "- [ ] and - [x] list items render as checkboxes"
         case .frontMatter: return "YAML between --- lines at the top is shown as a table, not as text"
         case .newlineBreaks: return "A single line break in a paragraph becomes a visible line break"
@@ -143,7 +145,7 @@ public enum MarkdownExtension: String, CaseIterable, Codable, Sendable {
     public var enabledByDefault: Bool {
         switch self {
         case .tables, .fencedCode, .intraWordEmphasis, .strikethrough, .footnotes,
-             .codeHighlighting, .math, .mathDollar, .taskLists, .frontMatter: return true
+             .codeHighlighting, .math, .mathDollar, .mermaid, .taskLists, .frontMatter: return true
         default: return false
         }
     }

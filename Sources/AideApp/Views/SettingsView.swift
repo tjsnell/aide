@@ -214,6 +214,13 @@ private struct RenderingSettings: View {
             }
 
             Section {
+                ExtensionToggle(ext: .mermaid, style: .switch)
+            } footer: {
+                Text("Diagrams are drawn by Mermaid, built into Aide; no Internet connection needed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
                 ExtensionToggle(ext: .taskLists, style: .switch)
                 ExtensionToggle(ext: .frontMatter, style: .switch)
                 ExtensionToggle(ext: .newlineBreaks, style: .switch)

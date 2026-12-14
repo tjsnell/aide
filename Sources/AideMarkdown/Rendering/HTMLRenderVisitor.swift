@@ -177,6 +177,12 @@ struct HTMLRenderVisitor: MarkupVisitor {
         }
 
         if langWord.lowercased() == "mermaid" {
+            if extensions.contains(.mermaid) {
+                // Drawn by the page's diagram script, which keeps the source <pre> for errors and
+                // copying; the wrapper carries the line number so scroll sync still finds it.
+                out += "<div class=\"mermaid-block\"\(lineAttr(codeBlock))><pre class=\"mermaid\" data-lang=\"Mermaid\"><code class=\"language-mermaid\">\(HTML.escape(code))</code></pre></div>\n"
+                return
+            }
             out += "<pre class=\"mermaid\" data-lang=\"Mermaid\"\(lineAttr(codeBlock))><code class=\"language-mermaid\">\(HTML.escape(code))</code></pre>\n"
             return
         }

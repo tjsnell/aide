@@ -90,6 +90,7 @@
     }
     decorate();
     if (window.aideRenderMath) window.aideRenderMath(content());
+    if (window.aideRenderDiagrams) window.aideRenderDiagrams(content());
     suppressReportUntil = Date.now() + 100;
     window.scrollTo(x, y);
   };

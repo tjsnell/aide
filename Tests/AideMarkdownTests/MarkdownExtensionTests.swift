@@ -11,7 +11,7 @@ final class MarkdownExtensionTests: XCTestCase {
     func testDefaults() {
         XCTAssertEqual(MarkdownExtension.defaultSet,
                        [.tables, .fencedCode, .intraWordEmphasis, .strikethrough, .footnotes,
-                        .codeHighlighting, .math, .mathDollar, .taskLists, .frontMatter])
+                        .codeHighlighting, .math, .mathDollar, .mermaid, .taskLists, .frontMatter])
         let defaults = UserDefaults(suiteName: "aide.ext.test")!
         defaults.removePersistentDomain(forName: "aide.ext.test")
         XCTAssertEqual(MarkdownExtension.enabled(in: defaults), MarkdownExtension.defaultSet)

@@ -168,7 +168,9 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
 
     private override init() {
         let frame = NSRect(x: 0, y: 0, width: 816, height: 1056)
-        webView = WKWebView(frame: frame, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        BundledResourceSchemeHandler.install(in: configuration)
+        webView = WKWebView(frame: frame, configuration: configuration)
         webView.appearance = NSAppearance(named: .aqua)
         window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -188,11 +190,26 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
         active.insert(job)
         do {
             try await job.load(html: html, baseURL: baseURL)
+            await job.waitForDiagrams()
         } catch {
             job.finish()
             throw error
         }
         return job
+    }
+
+    /// Waits (up to `timeout`) until the page's Mermaid diagrams are drawn, so print and PDF
+    /// capture the diagrams rather than their source.
+    func waitForDiagrams(timeout: TimeInterval = 10) async {
+        let deadline = Date.now + timeout
+        while Date.now < deadline {
+            let pending = try? await webView.evaluateJavaScript(
+                "window.aideDiagramsPending ? window.aideDiagramsPending() : 0") as? Int
+            if (pending ?? 0) == 0 { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        // Let the drawn SVGs lay out.
+        try? await Task.sleep(for: .milliseconds(50))
     }
 
     /// Loads a self-contained page (no relative resources).

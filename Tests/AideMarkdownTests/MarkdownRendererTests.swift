@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import AideCore
 @testable import AideMarkdown
 
@@ -140,6 +141,51 @@ final class MarkdownRendererTests: XCTestCase {
         let html = render("```mermaid\ngraph TD; A-->B\n```")
         XCTAssertTrue(html.contains("<pre class=\"mermaid\""), html)
         XCTAssertTrue(html.contains("A--&gt;B"))
+    }
+
+    func testMermaidBlockCarriesLineForScrollSync() {
+        let html = renderer.renderFragment("intro\n\n```mermaid\ngraph TD; A-->B\n```", showFrontMatter: true,
+                                           extensions: MarkdownExtension.defaultSet)
+        XCTAssertTrue(html.contains("<div class=\"mermaid-block\" data-line=\"3\"><pre class=\"mermaid\" data-lang=\"Mermaid\">"), html)
+    }
+
+    func testMermaidOffLeavesSource() {
+        let html = renderer.renderFragment("```mermaid\ngraph TD; A-->B\n```", showFrontMatter: true,
+                                           extensions: MarkdownExtension.defaultSet.subtracting([.mermaid]))
+        XCTAssertFalse(html.contains("mermaid-block"), html)
+        XCTAssertTrue(html.contains("<pre class=\"mermaid\""), html)
+    }
+
+    func testDiagramScriptSources() {
+        let md = "```mermaid\ngraph TD; A-->B\n```"
+        let ext = MarkdownExtension.defaultSet
+        let preview = renderer.renderDocument(md, title: "t", baseURL: nil, options: .init(extensions: ext))
+        XCTAssertTrue(preview.contains(DiagramScript.bundledURL))
+        XCTAssertTrue(preview.contains("window.aideRenderDiagrams"))
+
+        var exportOptions = MarkdownDocumentOptions.export
+        exportOptions.extensions = ext
+        let export = renderer.renderDocument(md, title: "t", baseURL: nil, options: exportOptions)
+        XCTAssertTrue(export.contains(DiagramScript.cdnURL))
+        XCTAssertTrue(export.contains(DiagramScript.mermaidIntegrity))
+        XCTAssertFalse(export.contains(DiagramScript.bundledURL))
+
+        var printOptions = MarkdownDocumentOptions.print
+        printOptions.extensions = ext
+        let printed = renderer.renderDocument(md, title: "t", baseURL: nil, options: printOptions)
+        XCTAssertTrue(printed.contains(DiagramScript.bundledURL))
+        XCTAssertTrue(printed.contains("var fixed = \"light\""))
+
+        let plain = renderer.renderDocument("# No diagrams", title: "t", baseURL: nil, options: exportOptions)
+        XCTAssertFalse(plain.contains("aideRenderDiagrams"))
+    }
+
+    func testBundledMermaidMatchesPinnedIntegrity() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "mermaid.min", withExtension: "js"))
+        let data = try Data(contentsOf: url)
+        // The bundled copy must be byte-identical to the CDN file exports load with this integrity.
+        let digest = "sha384-" + Data(SHA384.hash(data: data)).base64EncodedString()
+        XCTAssertEqual(digest, DiagramScript.mermaidIntegrity)
     }
 
     // MARK: Lists
