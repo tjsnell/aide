@@ -48,6 +48,11 @@ final class EditorTab: ObservableObject, Identifiable {
     private(set) var isUntitled: Bool
     /// Modification date of the file when last read or written; used to detect external edits.
     var fileModificationDate: Date?
+    /// Pictures pasted while the document was untitled: the link destination inserted for each
+    /// (a full path) and the file it names. Save turns them into paths relative to the document.
+    var pastedImages: [String: URL] = [:]
+    /// Folder last chosen for a pasted picture, offered again for the next one.
+    var pastedImageFolder: URL?
     /// Git repository used for history tabs.
     var repository: GitRepository?
     /// Imperative handle to the code view (cursor position, scrolling, printing).

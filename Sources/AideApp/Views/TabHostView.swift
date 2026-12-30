@@ -73,7 +73,11 @@ struct TabHostView: View {
                     // (`showsToolbar:` / `showsStatusBar:`, default true). DocumentStatusBar below adds
                     // language / encoding / line endings; if the two bars look redundant, pass
                     // `showsStatusBar: false` here or hide DocumentStatusBar for markdown tabs.
-                    MarkdownEditorView(text: $tab.text, fileURL: tab.fileURL, mode: $tab.previewMode)
+                    MarkdownEditorView(text: $tab.text, fileURL: tab.fileURL, mode: $tab.previewMode,
+                                       storeImage: { [weak workspace, weak tab] data in
+                                           guard let workspace, let tab else { return nil }
+                                           return await workspace.storePastedImage(data, for: tab)
+                                       })
                 } else {
                     SourceEditorView(tab: tab)
                 }

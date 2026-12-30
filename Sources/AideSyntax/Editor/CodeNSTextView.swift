@@ -1,4 +1,5 @@
 import AppKit
+import AideCore
 
 /// NSTextView (TextKit 1) specialised for code: line index, current-line and per-line
 /// background highlights, auto-indent, soft tabs, appearance-change callback.
@@ -18,6 +19,9 @@ final class CodeNSTextView: NSTextView, NSTextStorageDelegate {
     /// Called after a character edit (line index already updated).
     var onTextStorageEdit: ((NSRange, Int) -> Void)?
     var onAppearanceChange: (() -> Void)?
+    /// Receives a pasted picture as PNG data instead of the paste inserting text. Nil (the
+    /// default) leaves Paste as plain text only.
+    var imagePasteHandler: ((Data) -> Void)?
 
     // MARK: Text storage observation
 
@@ -104,6 +108,39 @@ final class CodeNSTextView: NSTextView, NSTextStorageDelegate {
         guard !band.isNull else { return }
         color.setFill()
         NSRect(x: bounds.minX, y: band.minY + origin.y, width: bounds.width, height: band.height).fill()
+    }
+
+    // MARK: Pasting pictures
+
+    override func paste(_ sender: Any?) {
+        if isEditable, let handler = imagePasteHandler, let png = Self.pastedImage(from: .general) {
+            handler(png)
+            return
+        }
+        super.paste(sender)
+    }
+
+    /// A plain-text view turns Paste off when the clipboard holds only a picture.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), isEditable, imagePasteHandler != nil,
+           Self.holdsImage(.general) {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    private static func holdsImage(_ pasteboard: NSPasteboard) -> Bool {
+        let hasImage = pasteboard.availableType(from: [.png, .tiff]) != nil
+        let hasFile = pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        return ImagePaste.isImagePaste(hasImage: hasImage, hasFile: hasFile, text: pasteboard.string(forType: .string))
+    }
+
+    /// The clipboard's picture as PNG data, when the paste is a picture (see `ImagePaste`).
+    static func pastedImage(from pasteboard: NSPasteboard) -> Data? {
+        guard holdsImage(pasteboard) else { return nil }
+        if let png = pasteboard.data(forType: .png) { return png }
+        guard let tiff = pasteboard.data(forType: .tiff), let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
     }
 
     // MARK: Editing behaviour

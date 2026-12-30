@@ -30,6 +30,11 @@ public final class CodeEditorController: ObservableObject {
 
     public weak var textView: NSTextView?
 
+    /// Set to take pasted pictures (as PNG data) instead of leaving Paste as text only.
+    public var imagePasteHandler: ((Data) -> Void)? {
+        didSet { (textView as? CodeNSTextView)?.imagePasteHandler = imagePasteHandler }
+    }
+
     /// True while the controller itself is scrolling (e.g. scroll-sync from a preview),
     /// so observers of `topVisibleLine` can avoid feedback loops.
     public private(set) var isProgrammaticScroll = false
@@ -208,7 +213,11 @@ public final class CodeEditorController: ObservableObject {
     // MARK: - Internal hooks (called by CodeTextView)
 
     func attach(_ tv: NSTextView) {
-        if textView !== tv { textView = tv; noteScroll(); noteSelection() }
+        if textView !== tv {
+            textView = tv
+            (tv as? CodeNSTextView)?.imagePasteHandler = imagePasteHandler
+            noteScroll(); noteSelection()
+        }
     }
 
     func noteScroll() {

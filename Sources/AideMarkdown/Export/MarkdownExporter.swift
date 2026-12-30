@@ -189,7 +189,7 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
         let job = OffscreenRenderJob()
         active.insert(job)
         do {
-            try await job.load(html: html, baseURL: baseURL)
+            try await job.load(html: html, baseURL: baseURL, localFiles: baseURL?.isFileURL ?? true)
             await job.waitForDiagrams()
         } catch {
             job.finish()
@@ -217,7 +217,7 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
         let job = OffscreenRenderJob()
         active.insert(job)
         do {
-            try await job.load(html: html, baseURL: nil)
+            try await job.load(html: html, baseURL: nil, localFiles: false)
         } catch {
             job.finish()
             throw error
@@ -225,10 +225,11 @@ final class OffscreenRenderJob: NSObject, WKNavigationDelegate {
         return job
     }
 
-    private func load(html: String, baseURL: URL?) async throws {
+    /// - Parameter localFiles: the page may show files on disk (a markdown document's images).
+    private func load(html: String, baseURL: URL?, localFiles: Bool) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             loadContinuation = continuation
-            if baseURL?.isFileURL == true {
+            if localFiles {
                 let file = FileManager.default.temporaryDirectory
                     .appendingPathComponent("aide-export-\(UUID().uuidString).html")
                 do {

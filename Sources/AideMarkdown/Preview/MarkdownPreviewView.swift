@@ -230,9 +230,10 @@ final class MarkdownPreviewCoordinator: NSObject, WKNavigationDelegate, WKScript
 
     private func load(html: String, baseURL: URL?) {
         guard let webView else { return }
-        if let baseURL, baseURL.isFileURL {
+        if baseURL?.isFileURL ?? true {
             // Load from a temp file and grant read access to the whole filesystem so that
-            // relative images (including ../) under the document's directory load.
+            // relative images (including ../) under the document's directory load, and so do
+            // images given by full path in a document that has no folder yet.
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AideMarkdownPreview", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let file = tempFileURL ?? dir.appendingPathComponent(UUID().uuidString + ".html")

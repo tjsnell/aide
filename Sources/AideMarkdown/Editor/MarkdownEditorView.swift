@@ -14,6 +14,7 @@ public struct MarkdownEditorView: View {
     private let fileURL: URL?
     private let showsToolbar: Bool
     private let showsStatusBar: Bool
+    private let storeImage: ((Data) async -> String?)?
 
     @StateObject private var editor: CodeEditorController
     @StateObject private var preview: MarkdownPreviewController
@@ -29,8 +30,12 @@ public struct MarkdownEditorView: View {
     ///   - mode: Editor / split / preview.
     ///   - showsToolbar: Show the built-in formatting + mode bar.
     ///   - showsStatusBar: Show the word count / cursor footer.
+    ///   - storeImage: Stores a pasted picture (PNG data) and returns the link destination to
+    ///     insert for it, or nil if nothing was stored. Without it, pictures cannot be pasted.
     public init(text: Binding<String>, fileURL: URL?, mode: Binding<PreviewMode>,
-                showsToolbar: Bool = true, showsStatusBar: Bool = true) {
+                showsToolbar: Bool = true, showsStatusBar: Bool = true,
+                storeImage: ((Data) async -> String?)? = nil) {
+        self.storeImage = storeImage
         self._text = text
         self._mode = mode
         self.fileURL = fileURL
@@ -98,6 +103,14 @@ public struct MarkdownEditorView: View {
         let binding = $mode
         commands.getMode = { binding.wrappedValue }
         commands.setMode = { binding.wrappedValue = $0 }
+        guard let storeImage else { editor.imagePasteHandler = nil; return }
+        editor.imagePasteHandler = { [weak editor] data in
+            Task { @MainActor in
+                guard let destination = await storeImage(data), let editor else { return }
+                editor.textView?.window?.makeFirstResponder(editor.textView)
+                editor.insert(ImagePaste.markdown(destination: destination))
+            }
+        }
     }
 
     @ViewBuilder

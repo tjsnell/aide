@@ -473,6 +473,76 @@ final class Workspace: ObservableObject {
     }
 
     private func write(_ tab: EditorTab, to url: URL) async -> Bool {
+        // The document now has a folder: point pictures pasted while it was untitled at paths
+        // relative to it. Put back if the save fails.
+        let textBeforeRelinking = tab.text
+        if tab.isUntitled, !tab.pastedImages.isEmpty {
+            let folder = url.deletingLastPathComponent().path
+            let relinked = ImagePaste.relinking(tab.text, tab.pastedImages.mapValues {
+                ImagePaste.destination(forPath: ImagePaste.relativePath(to: $0.path, from: folder))
+            })
+            if relinked != tab.text { tab.text = relinked }
+        }
+        let saved = await writeBuffer(tab, to: url)
+        if saved {
+            tab.pastedImages = [:]
+        } else if tab.text != textBeforeRelinking, tab.isUntitled {
+            tab.text = textBeforeRelinking
+        }
+        return saved
+    }
+
+    // MARK: Pasted pictures
+
+    /// Stores a picture pasted into `tab` and returns the link destination to insert, or nil
+    /// when nothing was stored. A saved document gets the picture next to it; an untitled one
+    /// has no folder yet, so the user chooses where the picture goes.
+    func storePastedImage(_ data: Data, for tab: EditorTab) async -> String? {
+        let fm = FileManager.default
+        if let document = tab.fileURL {
+            let folder = document.deletingLastPathComponent()
+            let existing = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+            let name = ImagePaste.fileName(forDocument: document.lastPathComponent, existing: existing)
+            do {
+                // Never replace a file that appeared since the folder was listed.
+                try data.write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
+            } catch {
+                Alerts.show(error, for: window)
+                return nil
+            }
+            return ImagePaste.destination(forPath: name)
+        }
+
+        let panel = NSSavePanel()
+        panel.title = "Store Pasted Image"
+        panel.message = "“\(tab.title)” hasn’t been saved, so it has no folder yet. Choose where to store the pasted image."
+        panel.prompt = "Store"
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowedContentTypes = [.png]
+        let folder = tab.pastedImageFolder ?? rootURL ?? DefaultFolder.url()
+        let existing = folder.flatMap { try? fm.contentsOfDirectory(atPath: $0.path) } ?? []
+        panel.directoryURL = folder
+        panel.nameFieldStringValue = ImagePaste.fileName(forDocument: nil, existing: existing)
+        guard await runPanel(panel) == .OK, let url = panel.url else { return nil }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            Alerts.show(error, for: window)
+            return nil
+        }
+        tab.pastedImageFolder = url.deletingLastPathComponent()
+        let destination = ImagePaste.destination(forPath: url.path)
+        // Saved in the meantime? Then the document has a folder to be relative to.
+        if let document = tab.fileURL {
+            return ImagePaste.destination(forPath: ImagePaste.relativePath(
+                to: url.path, from: document.deletingLastPathComponent().path))
+        }
+        tab.pastedImages[destination] = url
+        return destination
+    }
+
+    private func writeBuffer(_ tab: EditorTab, to url: URL) async -> Bool {
         let data: Data
         do {
             data = try tab.encodedData()
