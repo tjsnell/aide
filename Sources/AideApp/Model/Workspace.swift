@@ -525,6 +525,11 @@ final class Workspace: ObservableObject {
         panel.directoryURL = folder
         panel.nameFieldStringValue = ImagePaste.fileName(forDocument: nil, existing: existing)
         guard await runPanel(panel) == .OK, let url = panel.url else { return nil }
+        return storePastedImage(data, at: url, for: tab)
+    }
+
+    /// Writes a pasted picture to the place the user chose and returns the link destination.
+    func storePastedImage(_ data: Data, at url: URL, for tab: EditorTab) -> String? {
         do {
             try data.write(to: url, options: .atomic)
         } catch {
@@ -532,12 +537,12 @@ final class Workspace: ObservableObject {
             return nil
         }
         tab.pastedImageFolder = url.deletingLastPathComponent()
-        let destination = ImagePaste.destination(forPath: url.path)
         // Saved in the meantime? Then the document has a folder to be relative to.
         if let document = tab.fileURL {
             return ImagePaste.destination(forPath: ImagePaste.relativePath(
                 to: url.path, from: document.deletingLastPathComponent().path))
         }
+        let destination = ImagePaste.destination(forPath: url.path)
         tab.pastedImages[destination] = url
         return destination
     }
