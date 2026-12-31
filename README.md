@@ -2,7 +2,8 @@
 
 A native macOS app for working with text in a repository:
 
-- **Markdown editor & viewer** — syntax-highlighted editing, live GitHub-flavored preview, outline, export.
+- **Markdown editor & viewer** — syntax-highlighted editing, live GitHub-flavored preview, outline, export,
+  Mermaid diagrams, and pictures pasted straight from the clipboard.
 - **Source code viewer** — syntax highlighting for common languages, line numbers, find.
 - **Diff viewer** — side-by-side and unified diffs between any two git revisions of a file
   (commit ↔ commit, commit ↔ working tree), plus stepping through a file's history.
@@ -40,6 +41,22 @@ and code-signs ad hoc. Set `CONFIG=debug` or `VERSION=x.y.z` to override.
 - Saving preserves the file's original encoding and line endings. Files changed on disk reload
   automatically when unmodified; otherwise Aide asks.
 - Open tabs and the folder are restored per window.
+- The file tree, git badges and open tabs **follow changes on disk** as they happen (new, deleted and
+  edited files, commits, checkouts); no manual refresh is needed.
+- **Go to File** (⌘T) finds a file in the open folder by fuzzy name or path; in a git repository it
+  lists what git tracks or would track, so build output stays out.
+- The **Command Palette** (⇧⌘P) lists every menu command with its shortcut; type to filter, Return to run.
+
+### Markdown extras
+
+- **Mermaid diagrams**: a ` ```mermaid ` code block is drawn in the preview, in print and in PDF
+  export. Mermaid ships with the app, so this works offline; exported HTML loads it from a CDN. A
+  diagram with an error shows its source and the error message. Turn it off under
+  *Settings → Markdown*.
+- **Paste a picture** (⌘V with a screenshot or copied image on the clipboard): Aide stores it as a
+  PNG next to the document (`notes-1.png`, `notes-2.png`, …) and inserts the link. An untitled
+  document has no folder yet, so Aide asks where to store the picture; the link becomes relative
+  when the document is saved.
 
 ## Keyboard shortcuts
 
@@ -49,6 +66,8 @@ and code-signs ad hoc. Set `CONFIG=debug` or `VERSION=x.y.z` to override.
 | New Window | ⇧⌘N |
 | Open… / Open Folder… | ⌘O / ⇧⌘O |
 | Save / Save As… | ⌘S / ⇧⌘S |
+| Go to File… | ⌘T |
+| Command Palette… | ⇧⌘P |
 | Close Tab / Close Window | ⌘W / ⇧⌘W (middle-click a tab also closes it) |
 | Next / Previous Tab | ⇧⌘] / ⇧⌘[ |
 | Markdown: Editor / Split / Preview | ⌘1 / ⌘2 / ⌘3 |
